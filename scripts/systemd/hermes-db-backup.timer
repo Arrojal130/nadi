@@ -1,0 +1,11 @@
+[Unit]
+Description=Check daily whether a Hermes SQLite backup is due
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=10m
+Unit=hermes-db-backup.service
+
+[Install]
+WantedBy=timers.target

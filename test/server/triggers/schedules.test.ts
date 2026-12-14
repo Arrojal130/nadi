@@ -1,0 +1,516 @@
+// Scheduled messages: reading times as people write them, and durable tasks that send them later, across restarts.
+import {
+    type App,
+    cleanUp,
+    context,
+    lastText,
+    loadTools,
+    newSession,
+    openApp,
+    owner,
+    recordCost,
+    root,
+    scriptedModel,
+    until,
+} from "../../helpers.ts";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import type { FauxResponseStep } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import type { ConversationId } from "@earendil-works/pi-durable";
+import { AuthorsDoc, ScheduleDoc } from "../../../src/server/storage/docs.ts";
+import { timingKey } from "../../../src/server/triggers/schedule-timing.ts";
+import {
+    describeMoment,
+    describeRepeat,
+    nextClockTime,
+    parseWhen,
+    zonedMoment,
+} from "../../../src/server/runtime/when.ts";
+
+const iso = (moment: number) => new Date(moment).toISOString();
+/** Sunday, October 4, 2026, 10:00 in Chicago (15:00 UTC). */
+const sunday = Date.UTC(2026, 9, 4, 15, 0);
+const chicago = "America/Chicago";
+
+test("times read the way people write them, in their time zone", () => {
+    const when = (text: string) => {
+        const parsed = parseWhen(text, sunday, chicago);
+
+        return [
+            iso(parsed.next),
+            parsed.every === undefined ? "once" : describeRepeat(parsed.every),
+            parsed.rest,
+        ];
+    };
+
+    assert.deepEqual(when("in 30m check the build"), [
+        "2026-10-04T15:30:00.000Z",
+        "once",
+        "check the build",
+    ]);
+    assert.deepEqual(
+        when("7:00 x"),
+        ["2026-10-05T12:00:00.000Z", "once", "x"],
+        "7:00 has passed today: tomorrow",
+    );
+    assert.deepEqual(when("every weekday 8:00 x"), [
+        "2026-10-05T13:00:00.000Z",
+        "weekdays at 08:00",
+        "x",
+    ]);
+
+    for (const [text, problem] of [
+        ["every 5m x", /at most every 10 minutes/],
+        // Past what a date holds: the add reply and every list after it would throw (pi-pocket 62052188).
+        ["every 100000000 days x", /366 days/],
+        ["every 999999999999m x", /366 days/],
+        ["soon x", /Say when/],
+    ] as const) {
+        assert.throws(() => parseWhen(text, sunday, chicago), problem, text);
+    }
+
+    // One stored before the cap still lists.
+    assert.equal(describeMoment(9e15, chicago, sunday), "never (too far ahead)");
+});
+
+test("clock times hold across daylight saving changes", () => {
+    assert.equal(
+        iso(zonedMoment(2026, 3, 8, 2, 30, chicago)),
+        "2026-03-08T08:30:00.000Z",
+        "skipped 2:30 becomes 3:30",
+    );
+    assert.equal(
+        iso(zonedMoment(2026, 11, 1, 1, 30, chicago)),
+        "2026-11-01T06:30:00.000Z",
+        "a 1:30 that happens twice is the first",
+    );
+    // Every day at 8:00 in Chicago, from the Saturday before clocks go back.
+    const saturday = nextClockTime(Date.UTC(2026, 9, 31, 12), "08:00", undefined, chicago);
+    const sundayAfter = nextClockTime(saturday, "08:00", undefined, chicago);
+
+    assert.deepEqual(
+        [iso(saturday), iso(sundayAfter)],
+        ["2026-10-31T13:00:00.000Z", "2026-11-01T14:00:00.000Z"],
+    );
+});
+
+/** Pi schedules its own follow-up, lists, and cancels, as the last message asks. */
+const route: FauxResponseStep = (request) => {
+    const { role, text } = lastText(request as never);
+    const call = (args: Parameters<typeof fauxToolCall>[1]) =>
+        fauxAssistantMessage([fauxToolCall("schedule", args)], { stopReason: "toolUse" });
+
+    if (role === "toolResult") {
+        return fauxAssistantMessage([fauxText(`tool said: ${text}`)]);
+    }
+
+    if (text.endsWith("remind yourself")) {
+        return call({ action: "add", when: "in 15m", message: "look at the deploy again" });
+    }
+
+    if (text.endsWith("list them")) {
+        return call({ action: "list" });
+    }
+
+    const cancel = /cancel (\w+)$/.exec(text)?.[1];
+
+    if (cancel !== undefined) {
+        return call({ action: "cancel", id: cancel });
+    }
+
+    if (text.includes("quota ping")) {
+        return fauxAssistantMessage([], {
+            stopReason: "error",
+            errorMessage: "Monthly usage limit reached. Try again in 3 hours.",
+        });
+    }
+
+    return fauxAssistantMessage([fauxText(`echo: ${text}`)]);
+};
+
+const model = scriptedModel(route);
+const elsewhere = {
+    ...model.provider,
+    id: "elsewhere",
+    name: "Elsewhere",
+    getModels: () => [{ ...model.getModel("faux-1")!, provider: "elsewhere", id: "other-1" }],
+};
+const dataDir = join(root, "data");
+let app: App;
+/** How far ahead of the real time the server's clock is. */
+let ahead = 0;
+
+before(async () => {
+    app = await openApp(model, dataDir);
+});
+
+after(async () => {
+    await app?.close();
+    cleanUp();
+});
+
+/** Restart the server with its clock `minutes` further ahead. Returns the server's time as it starts. */
+async function restartLater(minutes: number): Promise<number> {
+    await app.close();
+    ahead += minutes * 60_000;
+    const offset = ahead;
+    const startsAt = Date.now() + offset;
+
+    app = await openApp(model, dataDir, () => Date.now() + offset, {
+        configureModels: (models) => models.registerNativeProvider(elsewhere),
+    });
+
+    return startsAt;
+}
+
+async function say(id: ConversationId, text: string, user = owner(app)): Promise<void> {
+    const { submissionId } = await app.commands.submit(id, user, {
+        text,
+        requestId: crypto.randomUUID(),
+    });
+
+    await (await app.harness.submission(submissionId, context))!.wait(context);
+}
+
+async function userTexts(id: ConversationId): Promise<string[]> {
+    const page = await (await app.harness.conversation(id, context))!.entries(
+        {},
+        100,
+        undefined,
+        context,
+    );
+
+    return page.items
+        .filter((entry) => entry.kind === "pi.user")
+        .map((entry) => JSON.stringify(entry.model));
+}
+
+const items = async (id: ConversationId) =>
+    Object.values((await app.harness.snapshot(ScheduleDoc, id, context))?.items ?? {});
+
+test("Run now reuses a classic model attempt without recording a second run", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m retry me",
+        zone: "UTC",
+    });
+    const run = (attempt: string) => app.schedules.runNow(id, repeat.id, { attempt });
+
+    await run("retry-key-1");
+    const first = (await items(id))[0]!.history;
+
+    assert.equal(first?.length, 1);
+    await run("retry-key-1");
+    assert.deepEqual((await items(id))[0]!.history, first);
+    await run("retry-key-2");
+    const history = (await items(id))[0]!.history!;
+
+    assert.equal(history.length, 2);
+    assert.notEqual(history[0]!.requestId, history[1]!.requestId);
+    await app.schedules.cancel(id, repeat.id);
+});
+
+test("Run early replays a model receipt only for the same owner attempt", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m run early",
+        zone: "UTC",
+    });
+    const options = { owner: true, replaces: repeat.next, attempt: "early-model" };
+    const run = (changes = {}) => app.schedules.runNow(id, repeat.id, { ...options, ...changes });
+
+    await run();
+    await assert.rejects(run({ owner: false }), { status: 403 });
+    await assert.rejects(run({ attempt: "new" }), { status: 409 });
+    assert.ok(await run());
+    const [item] = await items(id);
+
+    assert.equal(item!.history?.length, 1);
+    assert.deepEqual(item!.ownerSkips, [repeat.next]);
+    await app.schedules.cancel(id, repeat.id);
+});
+
+test("a scheduled message goes out at its time, also after a restart, once; a repeat goes back to sleep", async () => {
+    const id = await newSession(app);
+    const once = await app.commands.schedule(id, owner(app), {
+        when: "in 10m check the build",
+        zone: "UTC",
+    });
+
+    assert.equal(once.text, "check the build");
+    assert.equal(once.content, "[scheduled] check the build");
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m ping",
+        zone: "UTC",
+    });
+
+    const sleeping = async () => (await app.harness.getTask(once.taskId, context))?.state;
+
+    await until(async () => (await sleeping())?.status === "sleeping", "the durable sleep");
+    assert.deepEqual(await sleeping(), {
+        status: "sleeping",
+        until: once.next,
+        signals: [timingKey(once)],
+        checkpoint: { phase: "send" },
+    });
+    await restartLater(1);
+    assert.deepEqual(await sleeping(), {
+        status: "sleeping",
+        until: once.next,
+        signals: [timingKey(once)],
+        checkpoint: { phase: "send" },
+    });
+    assert.equal((await userTexts(id)).length, 0, "no early message after a restart");
+
+    // Eleven minutes on, after another restart: the first goes out, the repeat waits.
+    await restartLater(10);
+    await until(
+        async () =>
+            (await userTexts(id)).some((text) => text.includes("[scheduled] check the build")),
+        "the scheduled message to go out",
+    );
+    await until(async () => (await items(id)).length === 1, "the sent one to be done");
+    assert.equal((await items(id))[0]?.id, repeat.id);
+    // It went out as the owner's message: who set it up.
+    const page = await (await app.harness.conversation(id, context))!.entries(
+        {},
+        100,
+        undefined,
+        context,
+    );
+    const sent = page.items.find(
+        (entry) =>
+            entry.kind === "pi.user" && JSON.stringify(entry.model).includes("check the build"),
+    )!;
+
+    await until(
+        async () =>
+            (await app.harness.snapshot(AuthorsDoc, id, context))?.entries[String(sent.id)] ===
+            owner(app).id,
+        "the owner to be its author",
+    );
+    // A restart in the middle of sending runs that phase again, and it sends with the same request id: Pi Durable
+    // takes that message once.
+    const conversation = (await app.harness.conversation(id, context))!;
+
+    await conversation.submit(
+        {
+            type: "input",
+            content: once.content,
+            whenBusy: "followUp",
+            requestId: `u:${owner(app).id}:schedule-${String(once.taskId)}-0`,
+        },
+        context,
+    );
+    assert.equal(
+        (await userTexts(id)).filter((text) => text.includes("[scheduled] check the build")).length,
+        1,
+    );
+
+    // Ten minutes later: the repeat goes out once and sleeps until 20 minutes after it went out.
+    const sentAt = await restartLater(10);
+
+    await until(async () => (await items(id))[0]?.runs === 1, "the repeat to go out");
+    const [next] = await items(id);
+
+    assert.ok(
+        next!.next >= sentAt + 20 * 60_000,
+        "20 minutes after it went out, not after when it was due",
+    );
+    // Sent while Pi may still be answering, it waits in the queue a moment before it is in the transcript.
+    await until(
+        async () => (await userTexts(id)).some((text) => text.includes("[scheduled] ping")),
+        "the repeat's message",
+    );
+    assert.equal(
+        (await userTexts(id)).filter((text) => text.includes("[scheduled] ping")).length,
+        1,
+    );
+    assert.equal(
+        (await userTexts(id)).filter((text) => text.includes("[scheduled] check the build")).length,
+        1,
+        "never twice",
+    );
+    await app.commands.cancelSchedule(id, owner(app), repeat.id);
+    assert.deepEqual(await items(id), []);
+});
+
+test("a repeat whose run hit a quota that resets hours away waits it out (rakazo 800edb462)", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m quota ping",
+        zone: "UTC",
+    });
+    const sent = async () =>
+        (await userTexts(id)).filter((text) => text.includes("[scheduled] quota ping")).length;
+
+    // The first goes out and fails: the limit resets in 3 hours.
+    await restartLater(21);
+    await until(async () => (await sent()) === 1 && !app.isBusy(id), "the first run");
+    await until(async () => (await items(id))[0]?.runs === 1, "the repeat to sleep");
+    // Twenty minutes on, the repeat holds: no run that would fail the same way.
+    await restartLater(21);
+    await until(async () => (await items(id))[0]?.runs === 2, "the held tick");
+    assert.equal(await sent(), 1, "held while the quota is out");
+    // Past the reset, it goes out again.
+    await restartLater(180);
+    await until(async () => (await sent()) === 2, "the run after the reset");
+    await app.commands.cancelSchedule(id, owner(app), repeat.id);
+});
+
+test("a quota hold is its provider's: a session moved to another provider runs", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m quota ping",
+        zone: "UTC",
+    });
+    const sent = async () =>
+        (await userTexts(id)).filter((text) => text.includes("[scheduled] quota ping")).length;
+
+    await restartLater(21);
+    await until(async () => (await sent()) === 1 && !app.isBusy(id), "the first run");
+    await until(async () => (await items(id))[0]?.runs === 1, "the repeat to sleep");
+    // Another provider's quota is not out: the next tick sends, an hour and more before faux's reset.
+    await (
+        await app.conversation(id)
+    ).configure({ model: { provider: "elsewhere", modelId: "other-1" } }, context);
+    await restartLater(21);
+    // Sent, not held: a held tick keeps no sending.
+    await until(async () => (await items(id))[0]?.runs === 2, "the next tick");
+    assert.equal((await items(id))[0]?.history?.length, 2);
+    await app.commands.cancelSchedule(id, owner(app), repeat.id);
+});
+
+test("the schedule tool's list says why a repeat did not run: its last failure, and a hold for a quota (rakazo 4a146ae19)", async () => {
+    const id = await newSession(app);
+    const repeat = await app.commands.schedule(id, owner(app), {
+        when: "every 20m quota ping",
+        zone: "UTC",
+    });
+    const quiet = await app.commands.schedule(id, owner(app), {
+        when: "every 3h quiet",
+        zone: "UTC",
+    });
+
+    const listed = async () => {
+        await say(id, "list them");
+
+        const text = JSON.stringify(await app.transcripts.allEntries(id as never, true));
+
+        return text.slice(text.lastIndexOf("tool said"));
+    };
+
+    await loadTools(app, id, "schedule");
+    assert.doesNotMatch(await listed(), /last run failed/, "nothing has run yet");
+    await restartLater(21);
+    await until(
+        async () => (await items(id)).find((item) => item.id === repeat.id)?.runs === 1,
+        "the first run",
+    );
+    await until(() => !app.isBusy(id), "the run to end");
+
+    const failed = await listed();
+
+    assert.match(failed, /last run failed: Monthly usage limit reached/);
+    assert.ok(failed.includes(`held until its quota resets (${model.provider.id})`));
+    assert.equal(failed.match(/last run failed/g)?.length, 1, "only the repeat that failed");
+    await app.commands.cancelSchedule(id, owner(app), repeat.id);
+    await app.commands.cancelSchedule(id, owner(app), quiet.id);
+});
+
+test("Pi schedules, lists, and cancels its own messages with its tool", async () => {
+    const id = await newSession(app);
+
+    await loadTools(app, id, "schedule");
+
+    await say(id, "remind yourself");
+    const [mine] = await items(id);
+
+    assert.equal(mine?.text, "look at the deploy again");
+    assert.equal(mine?.by, undefined, "Pi set it");
+    await say(id, "list them");
+    await say(id, `cancel ${mine!.id}`);
+    assert.deepEqual(await items(id), []);
+});
+
+test("a schedule Pi sets up is the work of whom it worked for, and is cancelled once they may not steer", async () => {
+    const id = await newSession(app);
+
+    await loadTools(app, id, "schedule");
+    const hal = app.config.addUser("Hal", "guest").user;
+    const ida = app.config.addUser("Ida", "guest").user;
+
+    await say(id, "remind yourself", hal);
+    await say(id, "remind yourself", ida);
+    await say(id, "something else");
+    // In no order: the schedules are kept by their ids, which are random.
+    const whose = [hal.id, ida.id];
+
+    assert.deepEqual(
+        (await items(id))
+            .map((each) => [each.by, each.requestedBy])
+            .sort((a, b) => whose.indexOf(String(a[1])) - whose.indexOf(String(b[1]))),
+        [
+            [undefined, hal.id],
+            [undefined, ida.id],
+        ],
+        "Pi's, for Hal and for Ida",
+    );
+    app.config.updateUser(ida.id, { role: "viewer" });
+
+    await restartLater(16);
+    await until(
+        async () => (await items(id)).length === 0,
+        "Hal's to go out and Ida's to be cancelled",
+    );
+    await until(() => !app.isBusy(id), "Pi to answer");
+    assert.equal(
+        app.attribution.requesterOf(id),
+        hal.id,
+        "the owner wrote last, but Pi works for Hal now",
+    );
+});
+
+test("people need the right to steer to schedule", async () => {
+    const id = await newSession(app);
+    const viewer = app.config.addUser("Vee", "viewer").user;
+
+    await assert.rejects(app.commands.schedule(id, viewer, { when: "in 10m x" }), { status: 403 });
+});
+
+test("a schedule is cancelled once its person may not steer anymore or a limit is reached", async () => {
+    const id = await newSession(app);
+    const gus = app.config.addUser("Gus", "guest").user;
+
+    await app.commands.schedule(id, gus, { when: "in 10m from Gus", zone: "UTC" });
+    await app.commands.schedule(id, owner(app), { when: "in 10m from the owner", zone: "UTC" });
+    app.config.updateUser(gus.id, { role: "viewer" });
+    await app.spend.setSessionBudget(owner(app), id, 1);
+    await recordCost(app, id, 2);
+    await until(() => app.spend.sessionSpent(id) === 2, "the spend to be known");
+    await assert.rejects(app.commands.schedule(id, owner(app), { when: "in 10m one more" }), {
+        status: 409,
+        message: /spend limit/,
+    });
+
+    await restartLater(11);
+    await until(async () => (await items(id)).length === 0, "both to be cancelled");
+    assert.deepEqual(
+        (await userTexts(id)).filter((text) => text.includes("[scheduled]")),
+        [],
+        "neither went out",
+    );
+});
+
+test("archiving a session says how many repeating schedules keep running there", async () => {
+    const id = await newSession(app);
+
+    await app.commands.schedule(id, owner(app), { when: "in 10m once", zone: "UTC" });
+    await app.commands.schedule(id, owner(app), { when: "every 20m ping", zone: "UTC" });
+    assert.deepEqual(await app.commands.updateSession(id, owner(app), { archived: true }), {
+        repeating: 1,
+    });
+    assert.equal((await items(id)).length, 2, "archiving cancels nothing");
+});

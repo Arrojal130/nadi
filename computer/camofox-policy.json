@@ -1,0 +1,5 @@
+{
+    "policies": {
+        "WebsiteFilter": { "Block": ["file:///*"] }
+    }
+}

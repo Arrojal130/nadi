@@ -1,0 +1,31 @@
+# Tool templates: named base tool policies (~/.agents/nadi/tool-templates.yaml).
+# Saving a template changes only the bots you pick, once. See docs/product/tool-picker.md.
+templates:
+    full:
+        label: Full
+        description: Every installed working tool and every tool of one MCP server, including future ones.
+        allTools: true
+        mcp: [web-search]
+        system: {mail: true, chatSearch: true, botSettings: true, sessionTools: true, desktop: true, sessionHistory: true, sessionHistoryPi: true}
+    dev:
+        label: Dev
+        description: Many tools, not all.
+        toolGroups: [core-coding, research-web, nadi-tool-helpers, nadi-chat-tools, nadi-memory-tools]
+        tools: [session_title]
+        excludeTools: []
+        mcp: [web-search:search, web-search:read_page]
+        system: {mail: false, chatSearch: true, botSettings: false, sessionTools: false, desktop: false, sessionHistory: true, sessionHistoryPi: false}
+    dev-readonly:
+        label: Dev read-only
+        description: Dev without write and edit; bash stays.
+        toolGroups: [core-coding, research-web, nadi-tool-helpers]
+        tools: []
+        excludeTools: [write, edit]
+        mcp: [web-search:search]
+        system: {mail: false, chatSearch: true, botSettings: false, sessionTools: false, desktop: false, sessionHistory: true, sessionHistoryPi: false}
+    limited:
+        label: Limited
+        description: Read files and search tools only.
+        tools: [read, codemode, tool_search]
+        mcp: []
+        system: {mail: false, chatSearch: false, botSettings: false, sessionTools: false, desktop: false, sessionHistory: false, sessionHistoryPi: false}

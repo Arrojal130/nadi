@@ -1,0 +1,324 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import { detectCodeRow, focusCodeBeforeSubmit, typeCode } from "../../browser/code-fields.ts";
+import { KEYS, parseKeys } from "../../browser/keys.ts";
+import {
+    LOCATE_SCRIPT,
+    PURCHASE_SCRIPT,
+    SELECT_ALL_SCRIPT,
+    SELECT_OPTION_SCRIPT,
+    snapshotScript,
+} from "../../browser/page-scripts.ts";
+import { clamp } from "../../browser/viewport.ts";
+
+const expression = (script, ...args) =>
+    `(${script})(${args.map((value) => JSON.stringify(value)).join(",")})`;
+const size = (page) => page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+
+async function locate(page, target, enabled = false) {
+    if (Number.isFinite(target.x) && Number.isFinite(target.y)) {
+        return { x: target.x, y: target.y, label: `the point ${target.x},${target.y}` };
+    }
+
+    const point = await page.evaluate(expression(LOCATE_SCRIPT, target));
+
+    if (enabled && point.disabled) {
+        throw new Error("The control is disabled; nothing was pressed.");
+    }
+
+    return point;
+}
+
+function press(page, key, modifiers) {
+    const held = ["Alt", "Control", "Meta", "Shift"].filter(
+        (_, bit) => (modifiers & (1 << bit)) !== 0,
+    );
+    const actual = key === " " ? "Space" : key;
+
+    return page.keyboard.press([...held.filter((part) => part !== actual), actual].join("+"));
+}
+
+async function pointer(page, event, width, height) {
+    const x = clamp(Number(event.x) || 0, 0, width);
+    const y = clamp(Number(event.y) || 0, 0, height);
+    const button = event.button === "right" || event.button === "middle" ? event.button : "left";
+    const clickCount = clamp(Math.round(Number(event.count) || 1), 1, 3);
+
+    if (event.type === "click") {
+        return page.mouse.click(x, y, { button, clickCount });
+    }
+
+    await page.mouse.move(x, y);
+
+    if (event.type === "wheel") {
+        return page.mouse.wheel(
+            clamp(Number(event.dx) || 0, -5000, 5000),
+            clamp(Number(event.dy) || 0, -5000, 5000),
+        );
+    }
+
+    if (event.action === "up") {
+        await page.mouse.up({ button, clickCount });
+    } else if (event.action === "down") {
+        await page.mouse.down({ button, clickCount });
+    }
+}
+
+async function input(page, { events }) {
+    const { width, height } = await size(page);
+
+    for (const event of events.slice(0, 200)) {
+        if (event?.type === "key") {
+            const key = String(event.key ?? "");
+
+            if (key.length === 1 || Object.hasOwn(KEYS, key)) {
+                await press(page, key, Number(event.modifiers) & 15);
+            }
+        } else if (event?.type === "text") {
+            await page.keyboard.insertText(String(event.text ?? "").slice(0, 10_000));
+        } else if (["click", "mouse", "wheel"].includes(event?.type)) {
+            await pointer(page, event, width, height);
+        }
+    }
+}
+
+async function resize(page, { width, height }) {
+    const allowed = [width, height].every((n) => Number.isInteger(n) && n >= 240 && n <= 3840);
+
+    if (!allowed) {
+        throw new Error("Invalid viewport size");
+    }
+
+    await page.setViewportSize({ width, height });
+    const observed = await size(page);
+
+    if (observed.width !== width || observed.height !== height) {
+        throw new Error("The resize did not take effect; the browser was not restarted.");
+    }
+}
+
+async function purchase(page, { target, key }) {
+    const at = target && key === undefined ? await locate(page, target) : target;
+
+    return page.evaluate(expression(PURCHASE_SCRIPT, at ?? null, key ?? false));
+}
+
+async function click(page, { target }) {
+    const point = await locate(page, target, true);
+    const before = page.url();
+
+    await page.mouse.click(point.x, point.y);
+
+    return { label: point.label, covered: point.covered, navigated: page.url() !== before };
+}
+
+async function typeSplitCode(page, evaluate, row, { label, text, append, submit, signal }) {
+    let navigated = false;
+
+    const onFrame = (frame) => {
+        navigated ||= frame === page.mainFrame();
+    };
+
+    page.on("framenavigated", onFrame);
+
+    try {
+        const io = {
+            evaluate,
+            press: (key) => {
+                signal.throwIfAborted();
+
+                return press(page, key, 0);
+            },
+            navigated: () => navigated,
+            checkStopped: () => signal.throwIfAborted(),
+        };
+        const submitted = await typeCode(io, text, label, row, !append, submit);
+
+        if (submit && !submitted) {
+            await focusCodeBeforeSubmit(evaluate, row);
+            await io.press("Enter");
+        }
+
+        return submitted;
+    } finally {
+        page.off("framenavigated", onFrame);
+    }
+}
+
+async function type(page, { target, text, append, submit, signal }) {
+    const point = target === undefined ? undefined : await locate(page, target, true);
+
+    signal.throwIfAborted();
+
+    if (point !== undefined) {
+        await page.mouse.click(point.x, point.y);
+    }
+
+    const label = point?.label ?? "the focused field";
+    const evaluate = (source) => page.evaluate(source);
+    const row = await detectCodeRow(evaluate, text, point !== undefined);
+
+    signal.throwIfAborted();
+
+    if (row.box) {
+        return {
+            label,
+            pageSubmitted: await typeSplitCode(page, evaluate, row, {
+                label,
+                text,
+                append,
+                submit,
+                signal,
+            }),
+        };
+    }
+
+    if (!append) {
+        const selected = await page.evaluate(SELECT_ALL_SCRIPT);
+
+        if (selected === "keys") {
+            signal.throwIfAborted();
+            await page.keyboard.press("ControlOrMeta+a");
+        }
+
+        if (text === "" && (selected === "selected" || selected === "keys")) {
+            signal.throwIfAborted();
+            await page.keyboard.press("Backspace");
+        }
+    }
+
+    const url = page.url();
+    const focused = await page.evaluateHandle(() => document.activeElement);
+
+    try {
+        if (text !== "") {
+            signal.throwIfAborted();
+            await page.keyboard.insertText(text);
+        }
+
+        const unchanged =
+            page.url() === url &&
+            (await focused.evaluate((node) => node === document.activeElement).catch(() => false));
+
+        if (submit && unchanged) {
+            signal.throwIfAborted();
+            await page.keyboard.press("Enter");
+        }
+
+        return { label, pageSubmitted: !unchanged };
+    } finally {
+        await focused.dispose();
+    }
+}
+
+async function navigate(page, { url, timeoutMs, wait }, chat) {
+    const before = chat.downloadSeq;
+
+    try {
+        const result = await page.goto(url, {
+            timeout: clamp(timeoutMs ?? 30_000, 100, 60_000),
+            waitUntil: wait === false ? "commit" : "domcontentloaded",
+        });
+
+        return { status: result?.status() };
+    } catch (error) {
+        if (/download|NS_BINDING_ABORTED/.test(String(error))) {
+            // Firefox can reject goto just before delivering the download event.
+            await sleep(100);
+
+            if (chat.downloadSeq !== before) {
+                return { download: true };
+            }
+        }
+
+        return error.name === "TimeoutError"
+            ? { slow: true }
+            : { error: "The page could not be opened" };
+    }
+}
+
+async function evaluate(page, { script }) {
+    const runInPage = async (source) => {
+        const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+        let run;
+
+        try {
+            run = new AsyncFunction(`return (${source})`);
+        } catch {
+            run = new AsyncFunction(source);
+        }
+
+        const value = await run();
+
+        return typeof value === "string"
+            ? value.slice(0, 60_000)
+            : (JSON.stringify(value) ?? "undefined").slice(0, 60_000);
+    };
+
+    return page.evaluate(`mw: ${expression(runInPage.toString(), script)}`);
+}
+
+export const actions = {
+    resize,
+    purchase,
+    click,
+    type,
+    input,
+    navigate,
+    evaluate,
+    press: (page, { combo }) => {
+        const { key, modifiers } = parseKeys(combo);
+
+        return press(page, key, modifiers);
+    },
+    hover: async (page, { target }) => {
+        const point = await locate(page, target);
+
+        await page.mouse.move(point.x, point.y);
+
+        return point.label;
+    },
+    select: (page, { target, value }) =>
+        page.evaluate(expression(SELECT_OPTION_SCRIPT, target, value)),
+    scroll: async (page, { target, dy }) => {
+        if (target?.ref || target?.selector || target?.label) {
+            return (await locate(page, target)).label;
+        }
+
+        const { width, height } = await size(page);
+        const amount = dy ?? Math.round(height * 0.8);
+
+        await page.mouse.move(target?.x ?? width / 2, target?.y ?? height / 2);
+        await page.mouse.wheel(0, amount);
+        await sleep(150);
+
+        return `${amount >= 0 ? "down" : "up"} ${Math.abs(amount)}px`;
+    },
+    stop: (page) => page.evaluate(() => window.stop()),
+    reload: (page, { wait }) =>
+        page
+            .reload({ waitUntil: wait === false ? "commit" : "domcontentloaded", timeout: 30_000 })
+            .then(() => null),
+    go: async (page, { delta, wait }) => {
+        const options = {
+            waitUntil: wait === false ? "commit" : "domcontentloaded",
+            timeout: 5000,
+        };
+        const before = page.url();
+        const response = delta === -1 ? await page.goBack(options) : await page.goForward(options);
+
+        return response !== null || page.url() !== before;
+    },
+    // A caller that names no length gets the default of the `browserSnapshotChars` limit.
+    snapshot: (page, { maxChars = 64_000 }) => page.evaluate(snapshotScript(maxChars)),
+    visible: (page, { text, selector }) =>
+        page.evaluate(
+            ({ text, selector }) => {
+                if (selector !== undefined) {
+                    return (document.querySelector(selector)?.getClientRects().length ?? 0) > 0;
+                }
+
+                return (document.body?.innerText ?? "").toLowerCase().includes(text.toLowerCase());
+            },
+            { text, selector },
+        ),
+};

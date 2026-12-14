@@ -1,0 +1,1673 @@
+{
+    "baseline": [
+        "test/web/format/diff-parse.test.ts",
+        "test/web/shell/plain-text.test.ts",
+        "test/validation/test-select.test.ts"
+    ],
+    "ownerOnly": [
+        "test/export-public.test.ts",
+        "test/validation/land-script.test.ts",
+        "test/validation/land-restart.test.ts",
+        "test/validation/land-format.test.ts",
+        "test/validation/quality-gate.test.ts",
+        "test/validation/owner-scripts.test.ts"
+    ],
+    "critical": [
+        "test/server/tools/approvals.test.ts",
+        "test/server/sessions/records/docs.test.ts",
+        "test/server/runtime/lock.test.ts",
+        "test/server/sessions/lifecycle/branches.test.ts",
+        "test/server/tools/nadi-auto-review.test.ts"
+    ],
+    "full": [
+        "package*.json",
+        "tsconfig.json",
+        ".nvmrc",
+        "test/fixtures/!(fake-claude.sh)",
+        "test/fixtures/*/**",
+        "test/{helpers,env,serve}.ts",
+        "test/ui.ts",
+        "src/server/access/auth.ts",
+        "src/server/{app,http}.ts",
+        "src/server/extension-runtime/host.ts",
+        "src/server/runtime/config.ts",
+        "src/server/sessions/submissions/commands.ts",
+        "src/server/storage/docs.ts",
+        "src/server/http/{api,conversation-routes,events,io}.ts"
+    ],
+    "groups": {
+        "request-speed": {
+            "paths": [
+                "src/server/app.ts",
+                "src/server/extensions/{agent-teams,subagents}.ts",
+                "src/server/models/providers/{request-speed,models,shared-prompt-cache,cache-keeper}.ts",
+                "src/server/sessions/{room.ts,lifecycle/linked-sessions.ts,submissions/commands.ts}",
+                "src/server/storage/docs.ts"
+            ],
+            "tests": ["test/server/models/providers/request-speed.test.ts"]
+        },
+        "fast-selector-ui": {
+            "paths": [
+                "web/models/{fast,model,model-picker,thinking-effort}.js",
+                "web/sessions/composer/{commands,composer}.js",
+                "web/style.css"
+            ],
+            "tests": ["test/e2e/sessions/fast-selector-ui.test.ts"]
+        },
+        "optional-args": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/extension-runtime/output-limits.ts",
+                "src/server/extensions/artifacts.ts",
+                "src/server/extensions/browser.ts",
+                "src/server/extensions/nadi-evals.ts"
+            ],
+            "tests": ["test/server/runtime/optional-args.test.ts"]
+        },
+        "tool-enum-schemas": {
+            "paths": [
+                "src/server/extensions/{agent-teams,antigravity,background,browser,memory,schedules,triggers}.ts",
+                "src/server/nadi/computer/computer-maintenance.ts"
+            ],
+            "tests": ["test/server/tools/tool-enum-schemas.test.ts"]
+        },
+        "validation": {
+            "paths": [
+                "scripts/validation/test-select.ts",
+                "scripts/validation/test-health.ts",
+                "scripts/validation/run-tiered.mjs",
+                "scripts/validation/run-ordered.mjs",
+                "scripts/tmpdir-check.ts",
+                "scripts/board-fold.ts",
+                "scripts/land",
+                "scripts/land-restart",
+                ".agents/{test-groups.json,validation.md,quality.yaml,schemas/**}",
+                ".agents/memory/**",
+                "AGENTS.md",
+                "CONTRIBUTING.md",
+                "FORK.md",
+                "STATE.md",
+                "CLAUDE.md",
+                "tasks/**",
+                "scripts/full-suite",
+                "scripts/legacy-names.allow",
+                "scripts/validation/{run-tests.ts,context-size.mjs}",
+                "scripts/validation/{quality-report.sh,quality-gate.sh}",
+                "eslint-suppressions.json",
+                "scripts/export-public",
+                "scripts/export-public.exclude",
+                ".gitleaks.toml",
+                ".gitignore",
+                ".prettierignore",
+                "eslint.config.js",
+                ".github/**"
+            ],
+            "tests": [
+                "test/validation/test-select.test.ts",
+                "test/validation/guardrail-scripts.test.ts",
+                "test/validation/land-script.test.ts",
+                "test/validation/land-restart.test.ts",
+                "test/validation/quality-gate.test.ts",
+                "test/validation/owner-scripts.test.ts",
+                "test/export-public.test.ts"
+            ]
+        },
+        "land-format": {
+            "paths": ["scripts/validation/land-format.*"],
+            "tests": ["test/validation/land-format.test.ts"]
+        },
+        "local-stt": {
+            "paths": ["contrib/local-stt/**"],
+            "tests": ["test/validation/local-stt.test.ts"]
+        },
+        "docs": {
+            "paths": [
+                "docs/**",
+                "docs-site/**",
+                "scripts/validation/{check-reference,reference-check}.mjs",
+                "DEPENDENCIES.md",
+                "GLOSSARY.md",
+                "NOTICE.md",
+                "README.md",
+                "SECURITY.md",
+                "UPSTREAM.md",
+                "design.md"
+            ],
+            "tests": [
+                "test/server/extension-runtime/docs-examples.test.ts",
+                "test/server/sessions/records/docs.test.ts",
+                "test/server/access/read-page-charset.test.ts"
+            ]
+        },
+        "startup": {
+            "paths": [
+                "bin/**",
+                "contrib/systemd/*.service",
+                "src/launcher/**",
+                "src/data-dir.ts",
+                "nix/**",
+                "flake.*",
+                "src/server/main.ts",
+                "src/server/runtime/{lock,omarchy,paths}.ts",
+                "src/server/http/sign-in.ts",
+                "web/access/{safe-mode,signin}.js",
+                "web/launcher.js"
+            ],
+            "tests": [
+                "test/server/access/owner-invite.test.ts",
+                "test/server/runtime/launcher-access.test.ts",
+                "test/server/runtime/launcher-serve.test.ts",
+                "test/server/runtime/launcher-update.test.ts",
+                "test/e2e/shell/launcher-ui.test.ts",
+                "test/server/runtime/lock.test.ts",
+                "test/server/runtime/main.test.ts",
+                "test/server/runtime/omarchy.test.ts",
+                "test/e2e/shell/sign-in-ui.test.ts",
+                "test/server/access/signins.test.ts",
+                "test/e2e/shell/boot-failure-ui.test.ts"
+            ]
+        },
+        "launcher-setup": {
+            "paths": [
+                "install.sh",
+                "install.ps1",
+                "bin/nadi.js",
+                "src/launcher/{doctor,running,service,service-*}.ts",
+                "src/launcher/{access,options,term}.ts",
+                "src/data-dir.ts",
+                "src/essentials.ts",
+                "src/server/browser/discovery.ts",
+                "contrib/systemd/nadi.service",
+                "contrib/windows/nadi-logon.wsf"
+            ],
+            "tests": ["test/server/runtime/launcher-setup.test.ts"]
+        },
+        "launcher-recovery": {
+            "paths": [
+                "bin/nadi.js",
+                "src/launcher/{main,options,maintenance,doctor}.ts",
+                "src/launcher/recovery/**",
+                "src/{data-dir,restore-marker}.ts",
+                "src/server/{app,main}.ts",
+                "src/server/runtime/lock.ts",
+                "src/server/nadi/agent-files/agent-files.ts",
+                "src/server/nadi/computer/{computer,computer-binds}.ts",
+                "src/server/nadi/context/samskara-{context,computer-project}.ts",
+                "src/server/browser/discovery.ts"
+            ],
+            "tests": ["test/server/runtime/launcher-recovery.test.ts"]
+        },
+        "nadi-updates": {
+            "paths": [
+                "src/data-version.ts",
+                "src/launcher/{main,maintenance}.ts",
+                "src/launcher/recovery/{cli,update,update-git,update-state}.ts",
+                "src/server/main.ts",
+                "src/server/runtime/lock.ts",
+                "src/server/nadi/updates.ts",
+                "src/server/{http,http/api}.ts",
+                "web/shell/sheets/server-updates.js"
+            ],
+            "tests": [
+                "test/server/runtime/update-api.test.ts",
+                "test/server/runtime/launcher-update.test.ts"
+            ]
+        },
+        "npm-cli": {
+            "paths": [
+                "src/npm-cli.ts",
+                "src/launcher/main.ts",
+                "src/launcher/recovery/update.ts",
+                "src/server/nadi/updates.ts",
+                "src/server/extensions/camofox/installer/assets.ts",
+                "src/server/local-classifier.ts"
+            ],
+            "tests": [
+                "test/server/runtime/npm-cli.test.ts",
+                "test/server/runtime/launcher-update.test.ts",
+                "test/server/runtime/update-api.test.ts",
+                "test/server/browser/camofox-install.test.ts",
+                "test/server/models/functions/local-classifier.test.ts"
+            ]
+        },
+        "sidebar-sync": {
+            "paths": [
+                "src/server/work/files/sidebar-layout.ts",
+                "src/server/work/files/user-attention.ts",
+                "web/sessions/list/seen.js",
+                "web/sessions/list/sidebar-sync.js"
+            ],
+            "tests": [
+                "test/e2e/sessions/session-row-ui.test.ts",
+                "test/server/work/sidebar-layout.test.ts",
+                "test/web/sessions/sidebar-sync.test.ts"
+            ]
+        },
+        "shell-boot": {
+            "paths": [
+                "web/{app,sw}.js",
+                "web/shell/{back,controls,ui}.js",
+                "web/sessions/stream/store.js",
+                "web/{index.html,style.css}",
+                "src/server/browser.ts",
+                "src/server/browser/{discovery,page,viewport}.ts",
+                "web/extensions/sheets.js",
+                "web/triggers/notify.js",
+                "web/shell/lazy.js"
+            ],
+            "tests": [
+                "test/server/runtime/app.test.ts",
+                "test/e2e/shell/back-home-screen.test.ts",
+                "test/e2e/shell/boot-failure-ui.test.ts",
+                "test/web/shell/icons.test.ts",
+                "test/server/runtime/compression.test.ts",
+                "test/e2e/tools/extension-ui.test.ts",
+                "test/web/sessions/install-hint.test.ts",
+                "test/e2e/shell/launcher-ui.test.ts",
+                "test/e2e/shell/mobile-ui.test.ts",
+                "test/e2e/shell/sign-in-ui.test.ts",
+                "test/e2e/shell/update-toast-ui.test.ts"
+            ]
+        },
+        "shell-assets": {
+            "paths": [
+                "web/fonts/**",
+                "web/icon-*",
+                "web/icon.svg",
+                "web/apple-touch-icon.png",
+                "web/manifest.webmanifest"
+            ],
+            "tests": [
+                "test/server/runtime/app.test.ts",
+                "test/server/runtime/compression.test.ts",
+                "test/web/sessions/install-hint.test.ts",
+                "test/e2e/shell/mobile-ui.test.ts"
+            ]
+        },
+        "shell-sidebar": {
+            "paths": [
+                "web/{app,sw}.js",
+                "web/shell/{back,controls,ui}.js",
+                "web/sessions/stream/store.js",
+                "web/{index.html,style.css}",
+                "src/server/browser.ts",
+                "src/server/browser/{discovery,page,viewport}.ts",
+                "web/sessions/list/{bot-list,rail,seen,session-actions,session-state,sessions,sidebar-layout,sidebar-unified}.js",
+                "web/shell/{gestures,peeks,splitter}.js",
+                "web/sessions/stream/{conversation-view,live,poll}.js"
+            ],
+            "tests": [
+                "test/e2e/shell/back-home-screen.test.ts",
+                "test/e2e/shell/mobile-ui.test.ts",
+                "test/e2e/bots/nadi-bot-sidebar.test.ts",
+                "test/e2e/bots/nadi-grp2-rich-ui.test.ts",
+                "test/server/bots/coordination/group-activity.test.ts",
+                "test/server/bots/coordination/nadi-groups.test.ts",
+                "test/e2e/shell/peeks-ui.test.ts",
+                "test/e2e/sessions/priority-ui.test.ts",
+                "test/e2e/sessions/session-cache-ui.test.ts",
+                "test/web/sessions/session-cache.test.ts",
+                "test/e2e/sessions/session-row-ui.test.ts",
+                "test/web/sessions/lineage-ui.test.ts",
+                "test/web/sessions/session-tree.test.ts",
+                "test/web/sessions/sessions-ux-ui.test.ts",
+                "test/web/sessions/sidebar-layout.test.ts"
+            ]
+        },
+        "shell-conversation": {
+            "paths": [
+                "web/{app,sw}.js",
+                "web/shell/{back,controls,ui}.js",
+                "web/sessions/stream/store.js",
+                "web/{index.html,style.css}",
+                "src/server/browser.ts",
+                "src/server/browser/{discovery,page,viewport}.ts",
+                "web/sessions/composer/commands.js",
+                "web/sessions/list/{bot-list,rail,seen,session-actions,session-state,sessions,sidebar-layout,sidebar-unified}.js",
+                "web/triggers/notify.js",
+                "web/shell/{gestures,splitter}.js",
+                "web/sessions/stream/{conversation-view,live,poll}.js"
+            ],
+            "tests": [
+                "test/e2e/sessions/composer-focus-ui.test.ts",
+                "test/e2e/sessions/event-stream-ui.test.ts",
+                "test/e2e/sessions/held-ui.test.ts",
+                "test/e2e/sessions/image-warning-ui.test.ts",
+                "test/e2e/bots/nadi-chat-ui.test.ts",
+                "test/e2e/bots/nadi-thinking-pill-ui.test.ts",
+                "test/server/sessions/records/projection.test.ts",
+                "test/e2e/sessions/run-failure-ui.test.ts",
+                "test/server/models/functions/video.test.ts",
+                "test/web/sessions/session-cache.test.ts",
+                "test/web/sessions/lineage-ui.test.ts"
+            ]
+        },
+        "shell-tools": {
+            "paths": [
+                "web/{app,sw}.js",
+                "web/shell/{back,controls,ui}.js",
+                "web/sessions/stream/store.js",
+                "web/{index.html,style.css}",
+                "src/server/browser.ts",
+                "src/server/browser/{discovery,page,viewport}.ts",
+                "web/extensions/sheets.js",
+                "web/sessions/composer/commands.js",
+                "web/shell/tool-frame.js",
+                "web/shell/lazy.js",
+                "web/sessions/stream/{conversation-view,live,poll}.js"
+            ],
+            "tests": [
+                "test/e2e/tools/diagrams.test.ts",
+                "test/e2e/tools/extension-ui.test.ts",
+                "test/e2e/workspace/file-reopen-ui.test.ts",
+                "test/e2e/sessions/markdown-ui.test.ts",
+                "test/e2e/workspace/schedules-ui.test.ts",
+                "test/e2e/sessions/subagents-ui.test.ts",
+                "test/e2e/shell/user-code-ui.test.ts"
+            ]
+        },
+        "scratch": {
+            "paths": [
+                "src/server/sessions/lifecycle/scratch.ts",
+                "web/sessions/scratch/scratch.js"
+            ],
+            "tests": [
+                "test/server/sessions/records/sessions.test.ts",
+                "test/server/sessions/lifecycle/focus-switch.test.ts",
+                "test/e2e/shell/mobile-ui.test.ts"
+            ]
+        },
+        "transcript-records": {
+            "paths": [
+                "web/sessions/transcript/{calls,chat,cut,history,run-frame,steps,transcript,turns}.js",
+                "src/server/sessions/records/{cut,entry-format,export,projection,transcripts}.ts",
+                "src/server/sessions/submissions/{requests,resend}.ts",
+                "src/server/runtime/timing.ts",
+                "src/server/sessions/lifecycle/{fork-return,lineage,order,titles}.ts",
+                "src/server/triggers/alerts.ts",
+                "src/server/extensions/session-title.ts"
+            ],
+            "tests": [
+                "test/server/access/nadi-gate-notices.test.ts",
+                "test/server/triggers/push.test.ts",
+                "test/server/access/secrets.test.ts",
+                "test/server/triggers/nadi-routines-soak.test.ts",
+                "test/web/sessions/cut-whole.test.ts",
+                "test/e2e/sessions/event-stream-ui.test.ts",
+                "test/web/sessions/history.test.ts",
+                "test/server/sessions/records/nadi-chat-search.test.ts",
+                "test/server/sessions/records/projection.test.ts",
+                "test/web/shell/qol.test.ts",
+                "test/server/bots/coordination/nadi-profile-sessions.test.ts",
+                "test/server/sessions/records/sessions.test.ts",
+                "test/server/models/functions/video.test.ts",
+                "test/e2e/sessions/session-cache-ui.test.ts",
+                "test/web/sessions/session-cache.test.ts",
+                "test/server/models/providers/spend.test.ts",
+                "test/server/runtime/timing.test.ts",
+                "test/web/sessions/turns.test.ts"
+            ]
+        },
+        "transcript-format": {
+            "paths": [
+                "web/sessions/transcript/{calls,chat,cut,history,run-frame,steps,transcript,turns}.js",
+                "src/server/sessions/records/{cut,entry-format,export,projection,transcripts}.ts",
+                "src/server/sessions/submissions/{requests,resend}.ts",
+                "web/sessions/transcript/format/{highlight,markdown-ext,math,rich}.js",
+                "web/shell/tool-page.js",
+                "web/text-hash.js",
+                "web/text-hash.d.ts",
+                "web/bots/settings/message.js",
+                "web/shell/sheets/text.js"
+            ],
+            "tests": [
+                "test/web/sessions/history.test.ts",
+                "test/e2e/sessions/image-warning-ui.test.ts",
+                "test/e2e/sessions/markdown-ui.test.ts",
+                "test/web/format/math.test.ts",
+                "test/web/shell/plain-text.test.ts",
+                "test/server/sessions/records/projection.test.ts",
+                "test/server/models/functions/video.test.ts",
+                "test/e2e/bots/nadi-grp2-rich-ui.test.ts",
+                "test/web/sessions/steps.test.ts",
+                "test/web/sessions/turns.test.ts",
+                "test/e2e/shell/user-code-ui.test.ts"
+            ]
+        },
+        "inline-html": {
+            "paths": [
+                "web/shell/ui.js",
+                "web/bots/settings/groups.js",
+                "web/sessions/transcript/{run-frame,transcript,turns}.js",
+                "web/sessions/transcript/format/rich.js",
+                "src/server/{extensions/artifacts,http/artifacts,nadi/bots/coordination/groups}.ts"
+            ],
+            "tests": ["test/e2e/sessions/inline-html-ui.test.ts"]
+        },
+        "artifact-target": {
+            "paths": ["web/sessions/settings/artifact-target.js"],
+            "tests": ["test/web/sessions/artifact-target.test.ts"]
+        },
+        "artifact-viewer": {
+            "paths": [
+                "web/sessions/settings/{artifact-target.js,viewers.js,artifact-panel.css}",
+                "web/{index.html,style.css}",
+                "web/{bots/bot-workspace,bots/settings/groups,extensions/sheets,sessions/panes/panes,sessions/transcript/transcript,shell/ui}.js",
+                "src/server/http/artifacts.ts"
+            ],
+            "tests": [
+                "test/e2e/sessions/artifact-viewer-ui.test.ts",
+                "test/e2e/bots/nadi-grp2-rich-ui.test.ts",
+                "test/e2e/shell/mobile-ui.test.ts",
+                "test/server/bots/coordination/nadi-groups.test.ts",
+                "test/web/bots/nadi-bot-home-ui.test.ts"
+            ]
+        },
+        "source-file-reference": {
+            "paths": [
+                "web/files/{file-reference,file-path,files-panel,files}.js",
+                "web/files/actions/file.js",
+                "web/{shell/ui,extensions/sheets,sessions/stream/store}.js",
+                "src/server/extensions/prompt.ts",
+                "src/server/nadi/bots/coordination/delegations.ts",
+                "src/server/http/{api,conversation-routes}.ts",
+                "src/server/work/files/{env-files,workspace}.ts"
+            ],
+            "tests": [
+                "test/web/files/file-reference.test.ts",
+                "test/e2e/workspace/source-file-reference-ui.test.ts"
+            ]
+        },
+        "transcript-composer": {
+            "paths": [
+                "web/sessions/transcript/{calls,chat,cut,history,run-frame,steps,transcript,turns}.js",
+                "src/server/sessions/records/{cut,entry-format,export,projection,transcripts}.ts",
+                "src/server/sessions/submissions/{requests,resend}.ts",
+                "web/sessions/composer/{composer,composer-controller,install-hint}.js",
+                "web/bots/settings/message.js",
+                "src/server/sessions/lifecycle/{fork-return,lineage,order,titles}.ts",
+                "src/server/triggers/alerts.ts"
+            ],
+            "tests": [
+                "test/e2e/sessions/composer-focus-ui.test.ts",
+                "test/web/sessions/cut-whole.test.ts",
+                "test/e2e/sessions/event-stream-ui.test.ts",
+                "test/e2e/sessions/held-ui.test.ts",
+                "test/e2e/sessions/image-warning-ui.test.ts",
+                "test/web/sessions/install-hint.test.ts",
+                "test/web/shell/qol.test.ts",
+                "test/server/sessions/records/sessions.test.ts",
+                "test/e2e/sessions/run-failure-ui.test.ts",
+                "test/e2e/sessions/session-cache-ui.test.ts",
+                "test/e2e/bots/nadi-grp2-rich-ui.test.ts",
+                "test/web/sessions/session-cache.test.ts",
+                "test/web/sessions/turns.test.ts",
+                "test/e2e/shell/user-code-ui.test.ts"
+            ]
+        },
+        "mobile-chat-tabs": {
+            "paths": [
+                "web/{app.js,style.css}",
+                "web/sessions/tabs/tabs.js",
+                "web/sessions/stream/store.js",
+                "web/sessions/transcript/transcript.js",
+                "web/sessions/list/{session-kind,session-state}.js"
+            ],
+            "tests": ["test/e2e/sessions/mobile-tabs-ui.test.ts"]
+        },
+        "desktop-split-tree": {
+            "paths": ["web/sessions/panes/split-tree.js", "web/sessions/target.js"],
+            "tests": ["test/web/sessions/split-tree.test.ts"]
+        },
+        "group-panes": {
+            "paths": [
+                "web/{app,launcher}.js",
+                "web/style.css",
+                "web/sessions/{target,tabs/tabs,panes/panes,panes/split-tree,stream/store}.js",
+                "web/sessions/list/{bot-list,rail,sidebar-unified,seen,linked-sessions}.js",
+                "web/bots/settings/{groups,group-composer,group-sheets}.js",
+                "web/shell/{back,gestures,tool-page}.js"
+            ],
+            "tests": ["test/e2e/sessions/group-panes-ui.test.ts"]
+        },
+        "desktop-session-panes": {
+            "paths": [
+                "web/{app.js,launcher.js,style.css}",
+                "web/sessions/panes/{panes,split-tree}.js",
+                "web/sessions/list/{seen,sessions}.js",
+                "web/sessions/stream/{conversation-view,store}.js",
+                "web/sessions/composer/{composer,voice}.js",
+                "web/sessions/transcript/transcript.js"
+            ],
+            "tests": ["test/e2e/sessions/desktop-panes-ui.test.ts"]
+        },
+        "session-links": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "web/sessions/list/{linked-sessions,session-cache,session-kind,session-row-parts,session-tree}.js",
+                "src/server/sessions/{collab,room}.ts",
+                "src/server/sessions/lifecycle/linked-sessions.ts",
+                "web/bots/{avatar,home}.js",
+                "web/triggers/share.js",
+                "web/sessions/context/find.js",
+                "web/sessions/settings/{pi-sessions,rename,session}.js",
+                "src/server/sessions/records/pi-sessions.ts",
+                "src/server/sessions/submissions/attribution.ts",
+                "src/server/work/files/folder-favorites.ts"
+            ],
+            "tests": [
+                "test/server/work/folder-favorites.test.ts",
+                "test/server/sessions/runs/held.test.ts",
+                "test/e2e/sessions/held-ui.test.ts",
+                "test/server/sessions/lifecycle/linked-sessions.test.ts",
+                "test/server/sessions/records/pi-sessions.test.ts",
+                "test/e2e/sessions/priority-ui.test.ts",
+                "test/web/shell/qol.test.ts",
+                "test/server/sessions/lifecycle/focus-switch.test.ts",
+                "test/server/sessions/lifecycle/room.test.ts",
+                "test/web/sessions/session-cache.test.ts",
+                "test/e2e/sessions/session-cache-ui.test.ts",
+                "test/server/sessions/runs/session-priority.test.ts",
+                "test/e2e/sessions/session-row-ui.test.ts",
+                "test/web/sessions/lineage-ui.test.ts",
+                "test/web/sessions/session-tree.test.ts",
+                "test/web/sessions/sessions-ux-ui.test.ts",
+                "test/server/sessions/records/sessions.test.ts",
+                "test/e2e/sessions/subagents-ui.test.ts"
+            ]
+        },
+        "session-navigation": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "web/sessions/list/{linked-sessions,session-cache,session-kind,session-row-parts,session-tree}.js",
+                "src/server/sessions/{collab,room}.ts",
+                "src/server/sessions/lifecycle/linked-sessions.ts",
+                "web/bots/{avatar,home}.js",
+                "web/browser/dock.js",
+                "web/shell/{panel-tabs,peeks}.js",
+                "web/triggers/share.js",
+                "web/sessions/context/find.js",
+                "web/sessions/settings/{pi-sessions,rename,session}.js",
+                "web/shell/sheets/{me,menu,people,shortcuts}.js"
+            ],
+            "tests": [
+                "test/e2e/shell/back-home-screen.test.ts",
+                "test/e2e/sessions/held-ui.test.ts",
+                "test/e2e/shell/mobile-ui.test.ts",
+                "test/web/sessions/peeks.test.ts",
+                "test/e2e/shell/peeks-ui.test.ts",
+                "test/e2e/sessions/priority-ui.test.ts",
+                "test/server/sessions/lifecycle/focus-switch.test.ts",
+                "test/web/sessions/session-cache.test.ts",
+                "test/e2e/sessions/session-cache-ui.test.ts",
+                "test/e2e/sessions/session-row-ui.test.ts",
+                "test/web/sessions/lineage-ui.test.ts",
+                "test/web/sessions/session-tree.test.ts",
+                "test/web/sessions/sessions-ux-ui.test.ts",
+                "test/web/sessions/sidebar-layout.test.ts",
+                "test/e2e/sessions/subagents-ui.test.ts"
+            ]
+        },
+        "image-generation": {
+            "paths": [
+                "src/server/models/providers/{image-apis,image-models,model-refresh,spend}.ts",
+                "src/server/extensions/{nadi-image,subagents,codemode}.ts",
+                "src/server/extension-runtime/{host,reload}.ts",
+                "src/server/nadi/images/**",
+                "src/server/nadi/bots/coordination/group-activity.ts",
+                "src/server/nadi/{tools/{tool-groups,tool-policy},function-models/function-models}.ts",
+                "src/server/sessions/records/{entry-format,projection,transcripts}.ts",
+                "src/server/storage/docs.ts",
+                "web/{bots/settings/groups,shell/sheets/settings,sessions/stream/store,sessions/transcript/transcript}.js",
+                "web/shell/sheets/settings-{pages,rows,model-pages}.js",
+                "web/style.css"
+            ],
+            "tests": [
+                "test/server/models/providers/image-apis.test.ts",
+                "test/server/models/functions/nadi-image.test.ts",
+                "test/e2e/sessions/nadi-image-ui.test.ts"
+            ]
+        },
+        "workspaces": {
+            "paths": [
+                "src/server/sessions/lifecycle/branches.ts",
+                "src/server/work/code/{changes,git,repo-watches,watches,worktrees}.ts",
+                "src/server/work/files/{files,workspace}.ts",
+                "src/server/http/assets.ts",
+                "web/files/{diff-parse,diff,files-panel,files}.js",
+                "web/files/actions/{file,folder,worktree}.js",
+                "web/sessions/settings/{branch,viewers}.js",
+                "test/fixtures/clip.webm"
+            ],
+            "tests": [
+                "test/server/sessions/lifecycle/branches.test.ts",
+                "test/server/work/changes-counts.test.ts",
+                "test/server/work/changes.test.ts",
+                "test/web/format/diff-parse.test.ts",
+                "test/e2e/workspace/file-reopen-ui.test.ts",
+                "test/server/work/files.test.ts",
+                "test/server/models/functions/images.test.ts",
+                "test/server/sessions/lifecycle/nadi-compact.test.ts",
+                "test/e2e/tools/nadi-skill-folders-ui.test.ts",
+                "test/server/work/repo-watches.test.ts",
+                "test/server/models/functions/video.test.ts",
+                "test/e2e/shell/update-toast-ui.test.ts",
+                "test/server/work/worktrees.test.ts"
+            ]
+        },
+        "camofox": {
+            "paths": [
+                "src/server/browser/{backend,code-fields,engine,keys,page-scripts}.ts",
+                "src/server/extensions/{camofox.ts,camofox/**}",
+                "src/server/extension-runtime/extension-web.ts",
+                "src/server/http/camofox-routes.ts",
+                "web/extensions/settings/camofox.js"
+            ],
+            "tests": [
+                "test/server/browser/camofox-install.test.ts",
+                "test/server/browser/camofox-routing.test.ts",
+                "test/server/browser/camofox.test.ts",
+                "test/e2e/workspace/browser-purchase.test.ts"
+            ]
+        },
+        "browser": {
+            "paths": [
+                "src/server/browser.ts",
+                "src/server/browser/**",
+                "src/server/http/browser-routes.ts",
+                "src/server/extensions/browser.ts",
+                "src/server/access/browser-logins.ts",
+                "web/browser/{browser-panel,browser}.js",
+                "web/sessions/composer/browser-paste.js"
+            ],
+            "tests": [
+                "test/server/browser/browser-downloads.test.ts",
+                "test/server/browser/camofox-routing.test.ts",
+                "test/web/shell/browser-paste.test.ts",
+                "test/e2e/workspace/browser-purchase.test.ts",
+                "test/server/browser/browser.test.ts",
+                "test/server/browser/http-auth.test.ts",
+                "test/e2e/workspace/browser-sign-in-ui.test.ts",
+                "test/server/browser/cdp-hung.test.ts",
+                "test/e2e/computer/computer.docker.test.ts",
+                "test/server/computer/host-chrome.test.ts",
+                "test/server/models/functions/images.test.ts",
+                "test/server/computer/nadi-computer.test.ts",
+                "test/server/computer/nadi-desktop.test.ts"
+            ]
+        },
+        "computer": {
+            "paths": [
+                "src/server/http/computer-routes.ts",
+                "docs/ops/computer-image-recovery.md",
+                "src/server/extensions/prompt.ts",
+                "computer/**",
+                "src/server/nadi/bots/teach.ts",
+                "src/server/nadi/computer/access/{desktop,host-chrome,terminal}.ts",
+                "src/server/nadi/computer/{computer-binds,computer-camofox,computer-claim,computer-image,computer-maintenance,computer-packages,computer-preflight,computer-workspace-import,computer}.ts",
+                "src/server/nadi/function-models/claude-cli.ts",
+                "test/fixtures/fake-claude.sh",
+                "src/server/nadi/skills/{computer-skills,skill-organize}.ts",
+                "src/server/work/files/env-files.ts",
+                "src/server/sessions/runs/shell.ts",
+                "web/computer/{computer-binds,computer-packages,computer,desktop,terminal}.js",
+                "test/{computer-crash-child,computer-route,computer-docker-fixture}.ts",
+                "test/nadi-app-home.py"
+            ],
+            "tests": [
+                "test/server/computer/computer-binds.test.ts",
+                "test/server/computer/computer-tools.test.ts",
+                "test/e2e/computer/computer-app-ports.docker.test.ts",
+                "test/server/computer/nadi-app-home.test.ts",
+                "test/server/skills/skills.test.ts",
+                "test/e2e/computer/computer-rebuild.docker.test.ts",
+                "test/e2e/computer/computer.docker.test.ts",
+                "test/e2e/computer/computer-update.docker.test.ts",
+                "test/server/computer/host-chrome.test.ts",
+                "test/server/models/functions/nadi-claude-cli.test.ts",
+                "test/server/computer/nadi-computer-skills.test.ts",
+                "test/server/computer/nadi-computer.test.ts",
+                "test/server/computer/nadi-desktop.test.ts",
+                "test/server/computer/nadi-env-files.test.ts",
+                "test/server/skills/nadi-skill-folders.test.ts",
+                "test/server/bots/nadi-teach.test.ts",
+                "test/server/computer/nadi-terminal.test.ts",
+                "test/server/skills/nadi-warm-trunk.test.ts"
+            ]
+        },
+        "nadi-app-home": {
+            "paths": ["computer/app-home/runtime_services/status.py"],
+            "tests": ["test/server/computer/nadi-app-home.test.ts"]
+        },
+        "nadi-apps": {
+            "paths": [
+                "src/server/app.ts",
+                "src/server/extension-runtime/{host,reload}.ts",
+                "src/server/extensions/nadi-apps.ts",
+                "src/server/extensions/nadi-apps/**",
+                "src/server/nadi/computer/computer.ts"
+            ],
+            "tests": ["test/server/extensions/nadi-apps.test.ts"]
+        },
+        "bot-create-file": {
+            "paths": [
+                "src/server/http/api.ts",
+                "src/server/nadi/agent-files/{agent-file-create,agent-file-edit,agent-files}.ts",
+                "src/server/nadi/bots/{bots,bot-packs}.ts",
+                "src/server/nadi/bots/coordination/intercom.ts",
+                "src/server/nadi/tools/{tool-policy,policy-types}.ts"
+            ],
+            "tests": ["test/server/bots/bot-create-file.test.ts"]
+        },
+        "skill-trust": {
+            "paths": [
+                "src/server/http/api.ts",
+                "src/server/runtime/config.ts",
+                "src/server/nadi/skills/{skill-source,skill-folders}.ts",
+                "src/server/nadi/tools/{capability-request,tool-policy}.ts",
+                "src/server/nadi/bots/coordination/intercom.ts"
+            ],
+            "tests": ["test/server/tools/skill-trust.test.ts"]
+        },
+        "bot-packs": {
+            "paths": [
+                "src/server/http/api.ts",
+                "src/server/nadi/agent-files/{agent-file-create,agent-files}.ts",
+                "src/server/nadi/bots/{bot-packs,bots,bot-workspaces}.ts",
+                "src/server/nadi/bots/coordination/{delegations,delegation-entries,delegation-provenance}.ts",
+                "src/server/nadi/bots/starter-packs/*.md",
+                "src/server/nadi/tools/{tool-policy,policy-types,turn-origin}.ts"
+            ],
+            "tests": ["test/server/bots/nadi-bot-packs.test.ts"]
+        },
+        "onboarding": {
+            "paths": [
+                "web/onboarding/*.js",
+                "src/server/http/{api,onboarding-routes}.ts",
+                "src/server/app.ts",
+                "src/server/browser/discovery.ts",
+                "src/server/nadi/bots/{bot-packs,bot-workspaces,bots}.ts",
+                "src/server/nadi/computer/{computer,host-cutover}.ts",
+                "src/server/nadi/context/samskara-launch.ts",
+                "src/server/nadi/tools/{tool-policy,policy-types,turn-origin}.ts",
+                "src/server/runtime/config.ts",
+                "src/server/sessions/runs/shell.ts",
+                "src/server/storage/docs.ts"
+            ],
+            "tests": [
+                "test/server/runtime/onboarding.test.ts",
+                "test/web/onboarding/onboarding.test.ts"
+            ]
+        },
+        "onboarding-model-presets": {
+            "paths": ["web/onboarding/{model-presets,onboarding}.js"],
+            "tests": ["test/web/onboarding/model-presets.test.ts"]
+        },
+        "smart-defaults": {
+            "paths": ["src/server/runtime/config.ts"],
+            "tests": ["test/server/runtime/smart-defaults.test.ts"]
+        },
+        "om-setup": {
+            "paths": [
+                "src/server/nadi/bots/{bot-packs,bots}.ts",
+                "src/server/nadi/bots/starter-packs/{om,assistant}.md",
+                "src/server/http/api.ts",
+                "src/server/nadi/tools/{tool-policy,policy-types,turn-origin}.ts",
+                "src/server/nadi/bots/coordination/{delegations,delegation-entries,delegation-provenance}.ts",
+                "src/server/extensions/codemode.ts"
+            ],
+            "tests": ["test/server/bots/nadi-om-mode.test.ts"]
+        },
+        "agent-file-raw": {
+            "paths": [
+                "src/server/http/api.ts",
+                "src/server/nadi/agent-files/{agent-file-edit,agent-file-raw,agent-files}.ts",
+                "src/server/nadi/tools/{tool-policy,policy-types,turn-origin}.ts",
+                "src/server/nadi/bots/bots.ts",
+                "src/server/nadi/computer/host-cutover.ts"
+            ],
+            "tests": ["test/server/bots/agent-files/nadi-agent-file-raw.test.ts"]
+        },
+        "bot-rename": {
+            "paths": [
+                "src/server/http/api.ts",
+                "src/server/nadi/agent-files/{agent-file-edit,agent-file-raw,agent-files}.ts",
+                "src/server/nadi/bots/{bot-rename,bot-settings,bots}.ts",
+                "src/server/nadi/context/samskara-context.ts"
+            ],
+            "tests": [
+                "test/server/bots/agent-files/nadi-bot-rename.test.ts",
+                "test/server/bots/coordination/nadi-delegations.test.ts"
+            ]
+        },
+        "search-tools": {
+            "paths": ["src/server/nadi/tools/search-tools.ts"],
+            "tests": [
+                "test/server/tools/search-tools.test.ts",
+                "test/server/tools/nadi-tool-groups.test.ts",
+                "test/server/tools/nadi-tool-policy.test.ts"
+            ]
+        },
+        "bot-files": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/nadi/agent-files/{agent-file-edit,agent-files}.ts",
+                "src/server/nadi/bots/{bots,bot-settings,owner}.ts",
+                "src/server/nadi/tools/{policy-types,tool-policy}.ts",
+                "scripts/agent-files/migrate-agent-file.ts",
+                "src/server/nadi/computer/host-cutover.ts",
+                "src/server/nadi/skills/{skill-folders,skill-policy}.ts",
+                "src/server/nadi/bots/{bot-create-selection,bot-home,bot-move,bot-workspaces,naming,profile-contract,profile-model}.ts",
+                "web/bots/settings/{bot-agent-file,bot-manage,bot-move,bot-rename}.js",
+                "web/bots/settings/{bot,bot-sheet-save,bot-sheet-shell}.js"
+            ],
+            "tests": [
+                "test/e2e/bots/nadi-samskara-ui.test.ts",
+                "test/server/context/nadi-samskara.test.ts",
+                "test/server/bots/agent-files/nadi-agent-file-migration.test.ts",
+                "test/server/bots/nadi-bot-settings.test.ts",
+                "test/server/bots/nadi-bot-home.test.ts",
+                "test/server/bots/nadi-bot-move.test.ts",
+                "test/server/bots/nadi-bots.test.ts",
+                "test/server/computer/nadi-host-cutover.test.ts",
+                "test/server/tools/nadi-tool-policy.test.ts",
+                "test/server/bots/nadi-names.test.ts",
+                "test/server/bots/nadi-naming.test.ts",
+                "test/e2e/bots/nadi-bot-sidebar.test.ts",
+                "test/e2e/bots/nadi-chat-ui.test.ts",
+                "test/web/bots/nadi-bot-home-ui.test.ts",
+                "test/server/skills/nadi-skill-folders.test.ts",
+                "test/e2e/tools/nadi-skill-folders-ui.test.ts",
+                "test/server/skills/nadi-warm-trunk.test.ts"
+            ]
+        },
+        "cold-resume": {
+            "paths": ["src/server/nadi/context/cold-resume.ts"],
+            "tests": [
+                "test/server/bots/coordination/nadi-delegations.test.ts",
+                "test/server/sessions/records/sessions.test.ts",
+                "test/server/sessions/records/nadi-chat-search.test.ts",
+                "test/e2e/shell/mobile-ui.test.ts"
+            ]
+        },
+        "summary-citations": {
+            "paths": [
+                "src/server/nadi/context/{compaction,chat-search,citations}.ts",
+                "web/sessions/transcript/{chat,citations,transcript}.js",
+                "web/sessions/context/find.js"
+            ],
+            "tests": [
+                "test/server/sessions/lifecycle/nadi-compact.test.ts",
+                "test/server/sessions/records/nadi-chat-search.test.ts",
+                "test/e2e/bots/nadi-recall-ui.test.ts"
+            ]
+        },
+        "bot-coordination": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/nadi/agent-files/{agent-file-edit,agent-files}.ts",
+                "src/server/nadi/bots/{bots,bot-settings,owner}.ts",
+                "src/server/nadi/tools/{policy-types,tool-policy}.ts",
+                "src/server/nadi/bots/coordination/{intercom,delegation-entries,delegation-provenance,delegations,group-activity,groups,profile-sessions,work-guard}.ts",
+                "src/server/sessions/lifecycle/order.ts",
+                "src/server/nadi/context/chat-search.ts",
+                "web/bots/{bot-profile,bot-workspace,profile-session-list,profile-session-start,task-receipt}.js",
+                "web/sessions/composer/profile-draft.js",
+                "web/sessions/composer/composer-controller.js",
+                "web/sessions/settings/profile-sessions.js",
+                "web/bots/settings/{bot-delegation,bot-manage,group-cards,group-composer,group-mentions,group-sheets,groups}.js",
+                "src/server/nadi/bots/{bot-home,profile-contract,profile-model}.ts",
+                "src/server/nadi/tools/turn-origin.ts"
+            ],
+            "tests": [
+                "test/server/tools/turn-origin.test.ts",
+                "test/server/bots/coordination/nadi-botmail.test.ts",
+                "test/server/bots/coordination/nadi-intercom.test.ts",
+                "test/server/sessions/sessions-ux-server.test.ts",
+                "test/server/bots/coordination/nadi-delegations.test.ts",
+                "test/server/tools/nadi-tool-policy.test.ts",
+                "test/server/sessions/records/nadi-chat-search.test.ts",
+                "test/server/bots/coordination/group-activity.test.ts",
+                "test/server/bots/coordination/nadi-groups.test.ts",
+                "test/e2e/bots/nadi-bot-sidebar.test.ts",
+                "test/e2e/bots/nadi-chat-ui.test.ts",
+                "test/e2e/bots/nadi-grp2-rich-ui.test.ts",
+                "test/web/bots/group-cards.test.ts",
+                "test/web/bots/group-mentions.test.ts",
+                "test/web/bots/nadi-profile-roster.test.ts",
+                "test/server/bots/coordination/nadi-profile-sessions.test.ts",
+                "test/server/sessions/runs/nadi-session-tools.test.ts"
+            ]
+        },
+        "bot-tools": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/nadi/agent-files/{agent-file-edit,agent-files}.ts",
+                "src/server/nadi/bots/{bots,bot-settings,owner}.ts",
+                "src/server/nadi/tools/{policy-types,tool-policy}.ts",
+                "src/server/nadi/skills/{skill-folders,skill-policy}.ts",
+                "src/server/runtime/selection-list.ts",
+                "web/extensions/nadi.js",
+                "web/bots/settings/bot-tools.js",
+                "web/extensions/settings/{skill-folders,tool-groups,tool-templates}.js",
+                "src/server/extensions/nadi-tools-ui.ts",
+                "src/server/extensions/nadi-tools-ui.js",
+                "src/server/nadi/tools/{capability-request,capability-summary,repeat-guard,tool-groups,tool-templates,turn-origin}.ts",
+                "src/server/nadi/bots/bot-create-selection.ts",
+                "web/bots/settings/{bot-agent-file,bot-delegation,bot-manage}.js",
+                "web/bots/settings/{bot,bot-sheet-save,bot-sheet-shell}.js"
+            ],
+            "tests": [
+                "test/server/tools/turn-origin.test.ts",
+                "test/server/tools/nadi-mcp-settings.test.ts",
+                "test/server/bots/nadi-bot-settings.test.ts",
+                "test/server/bots/nadi-bots.test.ts",
+                "test/server/bots/coordination/nadi-delegations.test.ts",
+                "test/server/tools/nadi-mcp-tools.test.ts",
+                "test/server/tools/nadi-tool-hiding.test.ts",
+                "test/server/tools/nadi-tool-policy.test.ts",
+                "test/server/tools/nadi-capability-request.test.ts",
+                "test/server/tools/nadi-tool-templates.test.ts",
+                "test/server/tools/nadi-tool-groups.test.ts",
+                "test/e2e/tools/nadi-tool-groups-ui.test.ts",
+                "test/e2e/tools/tg-screen.test.ts",
+                "test/e2e/bots/nadi-chat-ui.test.ts",
+                "test/server/tools/nadi-repeat-guard.test.ts",
+                "test/server/sessions/runs/nadi-session-tools.test.ts",
+                "test/server/skills/nadi-skill-folders.test.ts",
+                "test/e2e/tools/nadi-skill-folders-ui.test.ts"
+            ]
+        },
+        "bot-profile-ui": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/nadi/agent-files/{agent-file-edit,agent-files}.ts",
+                "src/server/nadi/bots/{bots,bot-settings,owner}.ts",
+                "src/server/nadi/tools/{policy-types,tool-policy}.ts",
+                "web/appearance/look-panel.js",
+                "web/bots/{bot-profile,bot-workspace,profile-session-list,profile-session-start,task-receipt}.js",
+                "web/extensions/nadi.js",
+                "web/faces/bot-flight.js",
+                "web/sessions/composer/profile-draft.js",
+                "web/faces/robot/catalog.{js,d.ts}",
+                "web/sessions/composer/composer-controller.js",
+                "web/sessions/settings/profile-sessions.js",
+                "web/bots/settings/{bot-agent-file,bot-model,bot-move,bot-rename}.js",
+                "src/server/nadi/bots/{bot-home,profile-contract,profile-model}.ts",
+                "src/server/nadi/bots/coordination/profile-sessions.ts",
+                "web/bots/settings/{bot,bot-sheet-save,bot-sheet-shell}.js"
+            ],
+            "tests": [
+                "test/e2e/bots/nadi-external-history-ui.test.ts",
+                "test/e2e/bots/nadi-samskara-ui.test.ts",
+                "test/server/bots/nadi-bot-settings.test.ts",
+                "test/server/bots/nadi-bot-home.test.ts",
+                "test/e2e/bots/nadi-bot-sidebar.test.ts",
+                "test/e2e/bots/nadi-chat-ui.test.ts",
+                "test/e2e/bots/nadi-grp2-rich-ui.test.ts",
+                "test/web/models/thinking-effort.test.ts",
+                "test/e2e/bots/nadi-thinking-pill-ui.test.ts",
+                "test/web/bots/nadi-bot-home-ui.test.ts",
+                "test/web/bots/nadi-profile-roster.test.ts",
+                "test/server/bots/coordination/nadi-profile-sessions.test.ts",
+                "test/e2e/tools/nadi-skill-folders-ui.test.ts"
+            ]
+        },
+        "fold-case": {
+            "paths": ["web/sessions/transcript/format/fold-case.js"],
+            "tests": [
+                "test/web/format/fold-case.test.ts",
+                "test/e2e/bots/nadi-chat-ui.test.ts",
+                "test/e2e/bots/nadi-grp2-rich-ui.test.ts"
+            ]
+        },
+        "secrets": {
+            "paths": [
+                "src/server/access/{secrets,write-dotenv}.ts",
+                "src/server/extensions/{secrets.ts,secrets.js}"
+            ],
+            "tests": [
+                "test/server/access/secrets.test.ts",
+                "test/server/browser/http-auth.test.ts",
+                "test/e2e/shell/secrets-ui.test.ts",
+                "test/server/tools/nadi-tool-groups.test.ts"
+            ]
+        },
+        "approvals": {
+            "paths": [
+                "src/server/nadi/computer/access/sites.ts",
+                "src/server/nadi/tools/{approvals,auto-review,read-only}.ts",
+                "src/server/access/lancet.ts",
+                "src/server/models/functions/onnx-runtime.ts",
+                "src/server/sessions/runs/fence.ts",
+                "src/server/sessions/submissions/asks.ts",
+                "src/server/extensions/{ask,guard}.ts"
+            ],
+            "tests": [
+                "test/server/tools/turn-origin.test.ts",
+                "test/server/tools/nadi-mcp-tools.test.ts",
+                "test/server/tools/approvals.test.ts",
+                "test/server/extension-runtime/ask.test.ts",
+                "test/server/browser/browser.test.ts",
+                "test/server/tools/codemode.test.ts",
+                "test/e2e/sessions/composer-focus-ui.test.ts",
+                "test/web/sessions/cut-whole.test.ts",
+                "test/server/triggers/hooks.test.ts",
+                "test/server/access/lancet.test.ts",
+                "test/server/tools/nadi-auto-review.test.ts",
+                "test/server/bots/nadi-bot-settings.test.ts",
+                "test/server/bots/nadi-bots.test.ts",
+                "test/server/work/repo-watches.test.ts",
+                "test/server/sessions/runs/session-tools.test.ts"
+            ]
+        },
+        "sqlite-backup": {
+            "paths": [
+                "scripts/sqlite-wal-backup.py",
+                "scripts/systemd/hermes-db-backup.{service,timer}",
+                "docs/ops/sqlite-backup.md"
+            ],
+            "tests": ["test/validation/sqlite-wal-backup.test.ts"]
+        },
+        "session-cleanup": {
+            "paths": [
+                "src/server/sessions/lifecycle/session-cleanup.ts",
+                "src/server/storage/sqlite-purge.ts",
+                "src/server/work/files/managed-storage.ts",
+                "src/server/extensions/session-cleanup.ts",
+                "src/server/extensions/session-cleanup/**"
+            ],
+            "tests": [
+                "test/server/sessions/lifecycle/session-cleanup.test.ts",
+                "test/server/tools/nadi-tool-groups.test.ts"
+            ]
+        },
+        "evals": {
+            "paths": [
+                "src/server/extensions/nadi-evals.ts",
+                "src/server/extensions/nadi-evals/**",
+                "src/server/extensions/nadi-evals-ui/**",
+                "web/sessions/transcript/eval-card.js"
+            ],
+            "tests": [
+                "test/server/extension-runtime/nadi-evals.test.ts",
+                "test/server/extension-runtime/nadi-evals-bot-stubs.test.ts",
+                "test/e2e/computer/nadi-evals.docker.test.ts"
+            ]
+        },
+        "external-history-detect": {
+            "paths": [
+                "src/server/http/external-history-routes.ts",
+                "src/server/nadi/external-history/detect.ts",
+                "src/server/nadi/external-history/paths.ts",
+                "src/server/nadi/external-history/sqlite/sqlite-files.ts"
+            ],
+            "tests": ["test/server/nadi/external-history/detect.test.ts"]
+        },
+        "external-history": {
+            "paths": [
+                "src/server/extensions/nadi-external-history.ts",
+                "src/server/extensions/nadi-external-history.js",
+                "src/server/http/external-history-routes.ts",
+                "src/server/nadi/external-history/**",
+                "web/sessions/context/external-history.js",
+                "docs/ops/external-history.md"
+            ],
+            "tests": [
+                "test/server/context/nadi-external-history.test.ts",
+                "test/server/context/nadi-external-history-connectors.test.ts",
+                "test/server/context/nadi-external-history-wal.test.ts",
+                "test/e2e/bots/nadi-external-history-ui.test.ts"
+            ]
+        },
+        "feedback": {
+            "paths": [
+                "src/server/extensions/nadi-feedback.ts",
+                "src/server/nadi/feedback/{feedback-classifier,feedback-redact,feedback-store,feedback-verify}.ts"
+            ],
+            "tests": ["test/server/extension-runtime/nadi-feedback.test.ts"]
+        },
+        "samskara": {
+            "paths": [
+                "src/server/extensions/nadi-samskara.ts",
+                "src/server/extensions/nadi-samskara.js",
+                "src/server/nadi/context/samskara-context.ts",
+                "src/server/nadi/context/samskara-snapshot.ts",
+                "src/server/nadi/context/samskara-launch.ts",
+                "src/server/nadi/context/samskara-tools.ts",
+                "src/server/nadi/context/samskara-computer-project.ts",
+                "test/samskara-cli.ts"
+            ],
+            "tests": [
+                "test/server/tools/turn-origin.test.ts",
+                "test/server/context/nadi-samskara.test.ts",
+                "test/server/context/nadi-samskara-snapshot.test.ts",
+                "test/server/context/nadi-samskara-launch.test.ts",
+                "test/server/context/nadi-samskara-tools.test.ts",
+                "test/server/context/nadi-samskara-pr3.test.ts",
+                "test/e2e/bots/nadi-samskara-ui.test.ts",
+                "test/web/shell/nadi-prompt-actions.test.ts",
+                "test/server/tools/nadi-tool-groups.test.ts"
+            ]
+        },
+        "extensions": {
+            "paths": [
+                "src/server/extension-runtime/{extension-commands,extension-document-compat,extension-document-imports,extension-names,extension-pi-ai-compat,extension-request,extension-web}.ts",
+                "src/server/extension-runtime/reload.ts",
+                "src/server/runtime/versions.ts",
+                "src/server/http/extension-routes.ts",
+                "types/**",
+                "test/{public-types,types-file}.ts",
+                "web/extensions/extension-ui.js",
+                "web/extensions/settings/extensions.js"
+            ],
+            "tests": [
+                "test/server/models/functions/classify.test.ts",
+                "test/server/context/nadi-samskara.test.ts",
+                "test/server/context/nadi-samskara-tools.test.ts",
+                "test/e2e/bots/nadi-samskara-ui.test.ts",
+                "test/e2e/tools/nadi-tool-groups-ui.test.ts",
+                "test/server/extension-runtime/docs-examples.test.ts",
+                "test/server/extension-runtime/dropins.test.ts",
+                "test/server/extension-runtime/extension-commands.test.ts",
+                "test/server/extension-runtime/extension-loader.test.ts",
+                "test/e2e/tools/extension-ui.test.ts",
+                "test/server/extension-runtime/extension-web.test.ts",
+                "test/server/triggers/hooks.test.ts",
+                "test/server/tools/nadi-tool-groups.test.ts",
+                "test/server/sessions/runs/session-tools.test.ts",
+                "test/server/triggers/triggers.test.ts"
+            ]
+        },
+        "extension-rename": {
+            "paths": [
+                "src/server/extension-runtime/extension-names.ts",
+                "scripts/agent-files/preflight-extension-rename.ts",
+                "src/server/extension-runtime/reload.ts"
+            ],
+            "tests": [
+                "test/server/extension-runtime/extension-rename.test.ts",
+                "test/server/tools/nadi-tool-groups.test.ts"
+            ]
+        },
+        "tool-group-coverage": {
+            "additive": true,
+            "paths": [
+                "src/server/extensions/*.ts",
+                "src/server/nadi/computer/access/desktop.ts",
+                "src/server/nadi/computer/computer-maintenance.ts"
+            ],
+            "tests": ["test/server/tools/nadi-tool-groups.test.ts"]
+        },
+        "mcp": {
+            "paths": [
+                "src/server/nadi/mcp/**",
+                "src/server/extensions/nadi-mcp.ts",
+                "src/server/extensions/nadi-mcp.js",
+                "web/bots/settings/bot.js"
+            ],
+            "tests": [
+                "test/server/tools/nadi-mcp-settings.test.ts",
+                "test/server/tools/nadi-mcp-tools.test.ts",
+                "test/server/tools/nadi-tool-hiding.test.ts"
+            ]
+        },
+        "routine-programs": {
+            "paths": [
+                "test/server/tools/routine-program.ts",
+                "src/server/nadi/function-models/classify.ts",
+                "test/server/triggers/program-classifier-fixture.ts",
+                "src/server/triggers/*program*.ts",
+                "src/server/http/{conversation-routes,routine-routes}.ts",
+                "web/triggers/routine-page/{activity,head,program}.js",
+                "src/server/triggers/{automation-tools,hooks,schedules,routines,routine-delivery,routine-run,schedule-timing}.ts",
+                "src/server/{access/gates,extensions/schedules,sessions/records/projection}.ts",
+                "src/server/nadi/bots/coordination/profile-sessions.ts",
+                "src/server/nadi/bots/bot-workspaces.ts",
+                "src/server/nadi/computer/computer.ts",
+                "src/server/extensions/codemode.ts",
+                "src/server/nadi/tools/{codemode-budget,tool-policy,turn-origin}.ts",
+                "src/server/extension-runtime/output-limits.ts",
+                "src/server/nadi/mcp/**"
+            ],
+            "tests": [
+                "test/server/tools/nadi-mcp-tools.test.ts",
+                "test/server/triggers/program-classify.test.ts",
+                "test/e2e/workspace/nadi-routines-ui.test.ts"
+            ]
+        },
+        "session-tools": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/models/functions/tool-schema.ts",
+                "src/server/sessions/lifecycle/goals.ts",
+                "src/server/sessions/runs/{session-tools,session-recall,session-history}.ts",
+                "src/server/nadi/context/chat-search.ts",
+                "src/server/extensions/{codemode,goals,session-tools,tool-search}.ts",
+                "src/server/nadi/context/compaction.ts",
+                "src/server/nadi/tools/codemode-budget.ts",
+                "src/server/nadi/tools/resource-signals.ts"
+            ],
+            "tests": [
+                "test/server/work/changes.test.ts",
+                "test/server/tools/codemode.test.ts",
+                "test/server/tools/nadi-repeat-guard.test.ts",
+                "test/server/tools/nadi-resource-signals.test.ts",
+                "test/server/sessions/lifecycle/goals.test.ts",
+                "test/server/sessions/lifecycle/nadi-compact.test.ts",
+                "test/server/sessions/runs/nadi-session-tools.test.ts",
+                "test/server/sessions/runs/nadi-session-history.test.ts",
+                "test/server/tools/nadi-tool-hiding.test.ts",
+                "test/server/sessions/runs/session-tools-models.test.ts",
+                "test/server/sessions/runs/session-tools.test.ts",
+                "test/server/sessions/subagents/subagents.test.ts",
+                "test/server/extension-runtime/tool-search.test.ts"
+            ]
+        },
+        "limits": {
+            "paths": [
+                "src/server/runtime/limits.ts",
+                "src/server/runtime/limit-rows.ts",
+                "src/server/runtime/window-fit.ts",
+                "src/server/extension-runtime/output-limits.ts",
+                "src/server/extension-runtime/tool-output-history.ts",
+                "src/server/sessions/lifecycle/compaction.ts"
+            ],
+            "tests": [
+                "test/server/tools/turn-origin.test.ts",
+                "test/server/runtime/limits.test.ts",
+                "test/server/runtime/app.test.ts",
+                "test/server/tools/nadi-mcp-tools.test.ts",
+                "test/server/sessions/lifecycle/compaction-budget.test.ts",
+                "test/server/sessions/lifecycle/compaction-overrides.test.ts",
+                "test/server/sessions/lifecycle/nadi-compact.test.ts"
+            ]
+        },
+        "ui-prefs": {
+            "paths": [
+                "src/server/runtime/config.ts",
+                "src/server/http/api.ts",
+                "src/server/app.ts",
+                "web/appearance/theme.js",
+                "web/sessions/composer/composer.js",
+                "web/files/actions/folder.js",
+                "web/sessions/list/sessions.js",
+                "web/shell/sheets/settings.js",
+                "web/shell/sheets/settings-{pages,rows,model-pages}.js"
+            ],
+            "tests": ["test/server/runtime/ui-prefs.test.ts"]
+        },
+        "bundled-skills": {
+            "paths": ["skills/**"],
+            "tests": ["test/server/tools/nadi-tool-policy.test.ts"]
+        },
+        "essentials": {
+            "paths": ["src/essentials.ts", "src/server/nadi/essentials.ts"],
+            "tests": [
+                "test/server/computer/computer-tools.test.ts",
+                "test/server/computer/nadi-computer.test.ts",
+                "test/server/models/functions/prompt-budget.test.ts",
+                "test/server/models/functions/prompts.test.ts",
+                "test/server/models/providers/shared-prompt-cache.test.ts"
+            ]
+        },
+        "prompts": {
+            "paths": [
+                "prompts/nadi/**",
+                "skills/**",
+                "src/server/models/functions/prompts.ts",
+                "src/server/nadi/skills/skills.ts",
+                "src/server/storage/memory.ts",
+                "src/server/extensions/{memory,prompt}.ts",
+                "src/server/nadi/skills/warm-trunk.ts",
+                "web/access/trust.js",
+                "web/sessions/composer/{commands,prompt-actions}.js",
+                "web/sessions/context/memory.js"
+            ],
+            "tests": [
+                "test/e2e/bots/nadi-samskara-ui.test.ts",
+                "test/server/computer/computer-tools.test.ts",
+                "test/server/sessions/records/memory.test.ts",
+                "test/web/shell/nadi-prompt-actions.test.ts",
+                "test/server/skills/nadi-warm-trunk.test.ts",
+                "test/server/models/functions/prompt-budget.test.ts",
+                "test/server/models/functions/prompt-skills.test.ts",
+                "test/server/skills/nadi-skill-folders.test.ts",
+                "test/server/models/functions/prompts.test.ts",
+                "test/server/skills/skills.test.ts"
+            ]
+        },
+        "subagents": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/sessions/runs/subagent-runs.ts",
+                "src/server/extensions/{agent-teams.*,subagents.ts}",
+                "src/server/nadi/bots/coordination/work-guard.ts",
+                "web/bots/agent-tile.js",
+                "web/subagents/{subagent-runs,subagents-board,subagents}.js"
+            ],
+            "tests": [
+                "test/server/sessions/subagents/agent-teams.test.ts",
+                "test/e2e/shell/peeks-ui.test.ts",
+                "test/server/sessions/subagents/subagent-models.test.ts",
+                "test/server/sessions/subagents/subagent-runs.test.ts",
+                "test/server/sessions/subagents/subagent-stop-follow.test.ts",
+                "test/server/sessions/subagents/subagent-thinking.test.ts",
+                "test/e2e/sessions/subagents-ui.test.ts",
+                "test/server/sessions/subagents/subagents.test.ts"
+            ]
+        },
+        "routine-calendar": {
+            "paths": [
+                "src/server/triggers/{routine-calendar,routines,schedule-timing}.ts",
+                "src/server/http/routine-routes.ts",
+                "src/server/runtime/when.ts",
+                "web/triggers/{calendar-page,routines-controls,routines-pane}.js"
+            ],
+            "tests": [
+                "test/server/triggers/routine-calendar.test.ts",
+                "test/e2e/workspace/nadi-routines-ui.test.ts"
+            ]
+        },
+        "automation": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/access/gates.ts",
+                "src/server/runtime/when.ts",
+                "src/server/sessions/runs/running.ts",
+                "src/server/triggers/{automation-tools,gate-notices,hooks,routine-delivery,routine-run,routines,schedule-guards,schedule-timing,schedules}.ts",
+                "src/server/extensions/{schedules,triggers}.ts",
+                "src/server/http/{hook-routes,routine-routes}.ts",
+                "web/access/gate-ui.js",
+                "web/bots/agent-now.js",
+                "web/bots/settings/bot-manage.js",
+                "web/sessions/list/running-board.js",
+                "web/bots/bot-chip.js",
+                "web/triggers/{automation-page,hook-page,routine-fields,routine-page,routine-when,routines-pane}.js",
+                "web/triggers/routine-page/*.js",
+                "web/triggers/settings/{hooks,routine,schedules}.js"
+            ],
+            "tests": [
+                "test/server/context/nadi-samskara.test.ts",
+                "test/server/context/nadi-samskara-tools.test.ts",
+                "test/server/triggers/hooks.test.ts",
+                "test/server/triggers/nadi-automation-tools.test.ts",
+                "test/server/sessions/lifecycle/nadi-compact.test.ts",
+                "test/server/access/nadi-gate-notices.test.ts",
+                "test/server/access/nadi-gates.test.ts",
+                "test/server/triggers/nadi-routines-soak.test.ts",
+                "test/e2e/workspace/nadi-routines-ui.test.ts",
+                "test/server/triggers/nadi-routines.test.ts",
+                "test/server/triggers/routine-new-chat.test.ts",
+                "test/server/triggers/routine-timing.test.ts",
+                "test/server/sessions/runs/running.test.ts",
+                "test/server/triggers/schedules-queue.test.ts",
+                "test/e2e/workspace/schedules-ui.test.ts",
+                "test/server/triggers/schedules.test.ts",
+                "test/e2e/sessions/subagents-ui.test.ts",
+                "test/server/triggers/triggers.test.ts"
+            ]
+        },
+        "routine-model": {
+            "paths": [
+                "src/server/triggers/{routine-model,routine-run,routines,schedules}.ts",
+                "src/server/nadi/bots/coordination/profile-sessions.ts",
+                "src/server/http/routine-routes.ts",
+                "src/server/models/providers/request-speed.ts",
+                "web/triggers/routine-page/{model-field,page,settings-form}.js"
+            ],
+            "tests": [
+                "test/server/triggers/routine-model.test.ts",
+                "test/server/triggers/routine-new-chat.test.ts",
+                "test/e2e/workspace/nadi-routines-ui.test.ts"
+            ]
+        },
+        "background": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/runtime/{deadline,processes,windows-processes}.ts",
+                "src/server/runtime/windows-job.ps1",
+                "src/server/sessions/runs/background.ts",
+                "src/server/extensions/background.ts",
+                "web/triggers/settings/background.js"
+            ],
+            "tests": [
+                "test/server/tools/turn-origin.test.ts",
+                "test/server/sessions/runs/background.test.ts",
+                "test/server/sessions/runs/windows-background.test.ts",
+                "test/server/sessions/runs/running.test.ts",
+                "test/server/tools/nadi-tool-groups.test.ts"
+            ]
+        },
+        "antigravity": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/extensions/antigravity.ts",
+                "src/server/extensions/antigravity/**",
+                "web/extensions/agy-links.js"
+            ],
+            "tests": [
+                "test/server/tools/turn-origin.test.ts",
+                "test/server/extension-runtime/antigravity.test.ts",
+                "test/server/extension-runtime/antigravity-steps.test.ts",
+                "test/server/tools/nadi-tool-groups.test.ts"
+            ]
+        },
+        "model-providers": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/models/providers/{models,providers}.ts",
+                "src/server/runtime/errors.ts",
+                "web/shell/model-refresh.js",
+                "web/models/{model,model-picker,providers,spend,thinking-effort}.js",
+                "src/server/models/providers/{codex-headers,endpoint-catalog,endpoint-chat-hints,model-names,model-refresh,project-model,provider-errors,retry-settings,spend}.ts"
+            ],
+            "tests": [
+                "test/web/models/thinking-effort.test.ts",
+                "test/e2e/bots/nadi-thinking-pill-ui.test.ts",
+                "test/server/models/providers/codex-headers.test.ts",
+                "test/server/models/providers/default-model.test.ts",
+                "test/server/models/functions/function-models.test.ts",
+                "test/server/models/providers/model-refresh.test.ts",
+                "test/server/models/providers/model-scope.test.ts",
+                "test/server/models/providers/nadi-models.test.ts",
+                "test/server/models/providers/project-default-model.test.ts",
+                "test/server/models/providers/provider-errors.test.ts",
+                "test/server/models/providers/providers.test.ts",
+                "test/server/models/providers/retry-settings.test.ts",
+                "test/server/sessions/runs/session-tools-models.test.ts",
+                "test/server/access/signins.test.ts",
+                "test/server/models/providers/spend.test.ts",
+                "test/server/sessions/subagents/subagent-models.test.ts",
+                "test/server/sessions/subagents/subagent-thinking.test.ts"
+            ]
+        },
+        "model-cache": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/models/providers/{models,providers}.ts",
+                "src/server/sessions/lifecycle/{compaction,titles}.ts",
+                "src/server/models/providers/{cache-keeper,codex-headers,project-model,shared-prompt-cache,spend}.ts"
+            ],
+            "tests": [
+                "test/server/models/cache/cache-keeper-nadi.test.ts",
+                "test/server/models/cache/cache-keeper-payload.test.ts",
+                "test/server/models/cache/cache-keeper-races.test.ts",
+                "test/server/models/cache/cache-keeper-spend.test.ts",
+                "test/server/models/cache/cache-keeper.test.ts",
+                "test/server/sessions/lifecycle/compaction-budget.test.ts",
+                "test/server/sessions/lifecycle/compaction-overrides.test.ts",
+                "test/server/models/providers/codex-headers.test.ts",
+                "test/server/models/providers/shared-prompt-cache.test.ts",
+                "test/server/sessions/records/memory.test.ts",
+                "test/server/sessions/lifecycle/nadi-compact.test.ts",
+                "test/server/models/providers/nadi-models.test.ts",
+                "test/server/models/providers/project-default-model.test.ts",
+                "test/server/models/providers/spend.test.ts"
+            ]
+        },
+        "function-models": {
+            "paths": [
+                "src/server/runtime/optional-args.ts",
+                "src/server/models/providers/{models,providers}.ts",
+                "src/server/local-classifier.ts",
+                "src/server/models/functions/{onnx-runtime,tool-vision}.ts",
+                "src/server/local-classifier/**",
+                "src/server/nadi/function-models/function-models.ts",
+                "src/server/nadi/function-models/classify.ts",
+                "src/server/extensions/nadi-classify.ts",
+                "src/server/extensions/nadi-vision.ts",
+                "src/server/extensions/nadi-transcription.ts",
+                "src/server/nadi/function-models/transcription.ts",
+                "src/server/work/files/workspace-file.ts"
+            ],
+            "tests": [
+                "test/server/models/functions/classify.test.ts",
+                "test/server/models/functions/local-classifier.test.ts",
+                "test/server/models/functions/nadi-classify.test.ts",
+                "test/server/models/providers/default-model.test.ts",
+                "test/server/models/functions/function-models.test.ts",
+                "test/server/sessions/records/memory.test.ts",
+                "test/server/sessions/lifecycle/nadi-compact.test.ts",
+                "test/server/models/providers/nadi-models.test.ts",
+                "test/server/models/functions/nadi-transcription.test.ts",
+                "test/server/models/functions/nadi-vision.test.ts",
+                "test/server/models/providers/spend.test.ts"
+            ]
+        },
+        "recommend": {
+            "paths": [
+                "src/server/nadi/bots/{bots,recommend}.ts",
+                "src/server/nadi/function-models/classify-reasons.ts",
+                "src/server/nadi/tools/{tool-policy,policy-types,turn-origin}.ts",
+                "web/bots/settings/{bot-recommend,bot,recommend-fill}.js"
+            ],
+            "tests": [
+                "test/server/bots/nadi-recommend.test.ts",
+                "test/e2e/bots/nadi-recommend-ui.test.ts",
+                "test/server/models/functions/nadi-classify.test.ts"
+            ]
+        },
+        "skill-organize": {
+            "paths": [
+                "src/server/extensions/nadi-skill-organize.ts",
+                "src/server/extensions/nadi-skill-organize.js",
+                "src/server/nadi/skills/{skill-categories,skill-edits,skill-organize,skill-sort}.ts",
+                "web/extensions/settings/skill-organize.js"
+            ],
+            "tests": [
+                "test/server/skills/nadi-skill-organize.test.ts",
+                "test/e2e/tools/nadi-skill-organize-ui.test.ts",
+                "test/server/models/functions/nadi-classify.test.ts",
+                "test/server/tools/nadi-tool-groups.test.ts"
+            ]
+        },
+        "content": {
+            "paths": [
+                "src/server/access/public-fetch.ts",
+                "src/server/gallery.ts",
+                "src/server/runtime/net.ts",
+                "src/server/work/code/github.ts",
+                "src/server/gallery/**",
+                "src/server/http/{artifacts,compress}.ts",
+                "src/server/extensions/{artifacts.ts,diagrams.ts,diagrams/**,gallery.ts}",
+                "web/extensions/settings/gallery.js"
+            ],
+            "tests": [
+                "test/server/runtime/app.test.ts",
+                "test/server/runtime/compression.test.ts",
+                "test/e2e/tools/diagrams.test.ts",
+                "test/server/extension-runtime/extension-web.test.ts",
+                "test/server/extension-gallery/gallery-fetch.test.ts",
+                "test/server/extension-gallery/gallery.test.ts",
+                "test/e2e/sessions/markdown-ui.test.ts",
+                "test/server/access/public-fetch.test.ts",
+                "test/server/access/read-page-charset.test.ts",
+                "test/server/work/repo-watches.test.ts"
+            ]
+        },
+        "appearance": {
+            "paths": [
+                "src/server/themes.ts",
+                "src/server/themes/**",
+                "src/server/http/theme-routes.ts",
+                "web/appearance/{look-panel,look-stage,theme-surface,theme,themes}.js",
+                "web/appearance/theme-surface.d.ts",
+                "web/{faces,themes}/**",
+                "web/appearance/appearance.js",
+                "web/computer/computer.js",
+                "web/shell/sheets/settings.js",
+                "web/shell/sheets/settings-{pages,rows,model-pages}.js",
+                "scripts/icons.mjs"
+            ],
+            "tests": [
+                "test/e2e/bots/nadi-samskara-ui.test.ts",
+                "test/e2e/bots/nadi-external-history-ui.test.ts",
+                "test/e2e/tools/nadi-tool-groups-ui.test.ts",
+                "test/e2e/tools/nadi-skill-folders-ui.test.ts",
+                "test/server/tools/nadi-mcp-settings.test.ts",
+                "test/server/triggers/push.test.ts",
+                "test/web/bots/faces.test.ts",
+                "test/web/bots/nadi-bot-home-ui.test.ts",
+                "test/e2e/shell/mobile-ui.test.ts",
+                "test/e2e/bots/nadi-bot-sidebar.test.ts",
+                "test/e2e/bots/nadi-chat-ui.test.ts",
+                "test/e2e/bots/nadi-thinking-pill-ui.test.ts",
+                "test/server/extension-gallery/theme-surface.test.ts",
+                "test/server/extension-gallery/themes.test.ts"
+            ]
+        },
+        "settings-savebar": {
+            "paths": [
+                "web/shell/sheets/{settings,settings-form,server-updates}.js",
+                "web/shell/sheets/settings-{pages,rows,model-pages}.js",
+                "web/models/spend.js",
+                "web/shell/back.js"
+            ],
+            "tests": [
+                "test/e2e/shell/settings-savebar-ui.test.ts",
+                "test/e2e/shell/settings-regroup-ui.test.ts",
+                "test/e2e/shell/mobile-ui.test.ts",
+                "test/e2e/sessions/nadi-image-ui.test.ts",
+                "test/e2e/shell/read-aloud-ui.test.ts"
+            ]
+        },
+        "voice-draft": {
+            "paths": ["web/sessions/composer/voice.js", "web/sessions/composer/profile-draft.js"],
+            "tests": ["test/e2e/shell/voice-draft-ui.test.ts"]
+        },
+        "delivery": {
+            "paths": [
+                "src/server/triggers/push.ts",
+                "src/server/http/push-routes.ts",
+                "web/sessions/composer/voice.js",
+                "web/triggers/notify.js"
+            ],
+            "tests": [
+                "test/server/runtime/app.test.ts",
+                "test/server/sessions/lifecycle/compaction-budget.test.ts",
+                "test/server/triggers/nadi-routines-soak.test.ts",
+                "test/server/triggers/nadi-routines.test.ts",
+                "test/server/triggers/push.test.ts",
+                "test/web/sessions/voice.test.ts"
+            ]
+        },
+        "read-aloud": {
+            "paths": [
+                "src/server/models/providers/speech-models.ts",
+                "src/server/nadi/function-models/tts.ts",
+                "src/server/nadi/function-models/tts-text.ts",
+                "src/server/http/tts-route.ts",
+                "src/server/nadi/function-models/function-models.ts",
+                "web/sessions/transcript/speech-button.js",
+                "web/sessions/transcript/speech-player.js",
+                "web/shell/sheets/settings.js",
+                "web/shell/sheets/settings-{pages,rows,model-pages}.js"
+            ],
+            "tests": [
+                "test/server/models/functions/tts.test.ts",
+                "test/e2e/shell/read-aloud-ui.test.ts"
+            ]
+        }
+    }
+}

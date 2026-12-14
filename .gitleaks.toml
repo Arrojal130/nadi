@@ -1,0 +1,20 @@
+# Gitleaks configuration: the default ruleset plus an allowlist by path for the four test
+# files that carry public test vectors. Nothing else is allowlisted, and no allowlist is
+# keyed on content.
+title = "Nadi"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test files with public or fake test vectors"
+paths = [
+    # RFC 8291 (Web Push encryption) example keys and secrets.
+    '''^test/server/triggers/push\.test\.ts$''',
+    # A model-eval input: an example.* URL carrying a made-up JWT-shaped session value.
+    '''^test/auto-review-eval\.ts$''',
+    # The `me:pw` fixture: a made-up user and password in a command line the lesson must not keep.
+    '''^test/server/bots/nadi-teach\.test\.ts$''',
+    # Fake AKIA, AIza and JWT-shaped strings that exercise secret redaction in feedback reports.
+    '''^test/server/extension-runtime/nadi-feedback\.test\.ts$''',
+]

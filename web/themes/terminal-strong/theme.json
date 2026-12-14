@@ -1,0 +1,7 @@
+{
+    "themeApi": 1,
+    "name": "Terminal Strong",
+    "description": "Sharp corners, mono chrome, dashed dividers, inverted active rows, left-bar prompts, and a framed status bar.",
+    "author": "Nadi",
+    "minNadi": "0.14.0"
+}

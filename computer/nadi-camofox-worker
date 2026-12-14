@@ -1,0 +1,3 @@
+#!/bin/sh
+# The lock belongs to the actual profile writer, not to docker exec or the relay.
+exec /usr/bin/flock --no-fork --nonblock /tmp/nadi/camofox.lock /usr/local/bin/node "$@"

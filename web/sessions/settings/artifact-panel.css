@@ -1,0 +1,78 @@
+/* One frame whether docked, floating like Scratch, or covering the chat. */
+.artifact-panel {
+    position: fixed;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--bg);
+}
+
+.artifact-panel[data-layout="docked"] {
+    position: relative;
+    z-index: auto;
+    flex: none;
+    width: min(var(--artifact-panel-w, 480px), var(--artifact-panel-limit));
+    border-left: 1px solid var(--hair);
+}
+
+.artifact-panel[data-layout="floating"] {
+    inset: calc(var(--head-h) + env(safe-area-inset-top) + 8px) 12px
+        calc(env(safe-area-inset-bottom) + 12px) auto;
+    width: min(560px, max(340px, 46vw));
+    border: 1px solid var(--hair-2);
+    border-radius: var(--r-sheet);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+}
+
+.artifact-panel[data-layout="full"] {
+    inset: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+.artifact-panel .viewer.inline {
+    animation: none;
+}
+
+.artifact-panel .viewer.inline .viewer-head {
+    min-height: var(--head-h);
+    padding: 0 8px;
+    gap: 4px;
+    flex-wrap: nowrap;
+}
+
+.artifact-panel .viewer-head .icon-button {
+    width: var(--ib-bar);
+    height: var(--ib-bar);
+    flex: none;
+}
+
+.artifact-panel .viewer-head select {
+    max-width: 78px;
+    flex: none;
+}
+
+.artifact-panel .viewer iframe {
+    min-height: 0;
+}
+
+:root.resizing .artifact-panel iframe {
+    pointer-events: none;
+}
+
+.leaving > .artifact-panel {
+    pointer-events: none;
+}
+
+.artifact-status {
+    margin: 16px;
+}
+
+.artifact-thumbnail {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}

@@ -1,0 +1,126 @@
+import { BrowserError } from "../../browser/backend.ts";
+
+export const MAX_REPLY = 12 * 1024 * 1024;
+
+export class CamofoxError extends BrowserError {
+    readonly status: number;
+
+    constructor(message: string, status = 0) {
+        super(message);
+        this.status = status;
+    }
+}
+
+export type Call = {
+    body?: object;
+    method?: "POST" | "DELETE";
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    uncertain?: string;
+};
+
+export interface CamofoxTransport {
+    call<T>(path: string, options?: Call): Promise<T>;
+}
+
+async function json(response: Response): Promise<unknown> {
+    if (!response.body || Number(response.headers.get("content-length")) > MAX_REPLY) {
+        await response.body?.cancel();
+
+        throw new CamofoxError("Camofox returned an oversized or missing response.");
+    }
+
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+
+    for await (const chunk of response.body) {
+        total += chunk.byteLength;
+
+        if (total > MAX_REPLY) {
+            throw new CamofoxError("Camofox returned too much data.");
+        }
+
+        chunks.push(chunk);
+    }
+
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+/** A request Camofox refused. Its plugin answers 409 while the page is busy with another action. */
+export function refused(status: number): CamofoxError {
+    return new CamofoxError(
+        status === 409
+            ? "The page is busy with the last action. Try again in a moment."
+            : `Camofox request failed (HTTP ${status}).`,
+        status,
+    );
+}
+
+export function callError(error: unknown, uncertain?: string): CamofoxError {
+    if (error instanceof CamofoxError && error.status === 422 && uncertain === "the upload") {
+        return new CamofoxError(
+            "Uploads must be regular files in this chat's workspace, up to 100 MB total.",
+            422,
+        );
+    }
+
+    if (error instanceof CamofoxError && [401, 403, 404, 409].includes(error.status)) {
+        return error;
+    }
+
+    if (uncertain !== undefined) {
+        return new CamofoxError(
+            `Camofox did not confirm ${uncertain}. Its outcome is unknown: check the page before trying again.`,
+        );
+    }
+
+    return error instanceof CamofoxError
+        ? error
+        : new CamofoxError("Camofox did not answer the request.");
+}
+
+/** Only the parent worker handshake supplies the address. No redirects, retries, or remote/server-supplied URLs. */
+export class CamofoxClient {
+    readonly #base: string;
+    readonly #key: string;
+
+    constructor(base: string, key: string) {
+        const url = new URL(base);
+
+        if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(base) || !url.port) {
+            throw new CamofoxError("Camofox must run on a loopback port.");
+        }
+
+        this.#base = base;
+        this.#key = key;
+    }
+
+    async call<T>(path: string, options: Call = {}): Promise<T> {
+        options.signal?.throwIfAborted();
+        const timeout = AbortSignal.timeout(options.timeoutMs ?? 8000);
+        const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
+
+        try {
+            const response = await fetch(`${this.#base}${path}`, {
+                method: options.method ?? "POST",
+                redirect: "error",
+                signal,
+                headers: {
+                    authorization: `Bearer ${this.#key}`,
+                    "content-type": "application/json",
+                },
+                ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+            });
+
+            if (!response.ok) {
+                await response.body?.cancel();
+
+                throw refused(response.status);
+            }
+
+            return (await json(response)) as T;
+        } catch (error) {
+            throw callError(error, options.uncertain);
+        }
+    }
+}

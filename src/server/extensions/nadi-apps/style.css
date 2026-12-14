@@ -1,0 +1,687 @@
+/* Nadi Apps Directory (.na-* scoped, token-only) */
+
+.na-page {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 16px;
+    display: grid;
+    gap: 16px;
+    font-family: var(--sans);
+    color: var(--text);
+}
+
+.na-page *,
+.na-page *::before,
+.na-page *::after {
+    box-sizing: border-box;
+}
+
+.na-mono {
+    font-family: var(--mono);
+}
+
+.na-loading {
+    padding: 28px 16px;
+    border-radius: var(--r-card);
+    border: 1px solid var(--hair);
+    background: var(--card);
+    display: flex;
+    justify-content: center;
+}
+
+.na-robot-mount {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    line-height: 0;
+}
+
+.na-robot-fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--hair-2);
+    background: var(--card-2);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.na-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--hair-2);
+    background: var(--card);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.na-pill.ok {
+    border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+    background: var(--ok-soft);
+    color: var(--ok);
+}
+
+.na-pill.warn {
+    border-color: var(--warn-line);
+    background: var(--warn-soft);
+    color: var(--warn);
+}
+
+.na-pill.err {
+    border-color: var(--err-line);
+    background: var(--err-soft);
+    color: var(--err);
+}
+
+.na-pill.accent {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+.na-pill.muted {
+    border-color: var(--hair-2);
+    background: var(--card-2);
+    color: var(--muted);
+}
+
+.na-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+}
+
+.na-inline-error {
+    margin: 0;
+    padding: 7px 10px;
+    border-radius: var(--r-control);
+    border: 1px solid var(--err-line);
+    background: var(--err-soft);
+    color: var(--err);
+    font-size: 12.5px;
+}
+
+/* ─── Hero (Split Blueprint Banner + 10-slot occupancy bar) ──────────────── */
+
+.na-hero-blueprint {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.75fr);
+    border-radius: var(--r-card);
+    border: 1px solid var(--hair-2);
+    overflow: hidden;
+    background: var(--card);
+}
+
+.na-hero-bp-left {
+    padding: 16px;
+    display: grid;
+    gap: 10px;
+    align-content: start;
+    min-width: 0;
+}
+
+.na-hero-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.na-timestamp {
+    font-size: 11.5px;
+    color: var(--muted);
+}
+
+.na-hero-title {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 750;
+    letter-spacing: -0.025em;
+    color: var(--text);
+}
+
+.na-meter {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.na-meter-dot {
+    width: 20px;
+    height: 10px;
+    padding: 0;
+    border: 1px solid var(--hair);
+    border-radius: var(--r-mark);
+    background: var(--hair-2);
+    cursor: pointer;
+    transition: border-color 0.14s ease;
+}
+
+.na-meter-dot.is-live {
+    background: var(--ok);
+    border-color: color-mix(in srgb, var(--ok) 65%, transparent);
+}
+
+.na-meter-dot.is-obs {
+    background: var(--o-cyan);
+    border-color: color-mix(in srgb, var(--o-cyan) 65%, transparent);
+}
+
+.na-meter-dot.is-reg {
+    background: var(--warn);
+    border-color: var(--warn-line);
+}
+
+.na-meter-dot:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .na-meter-dot:hover {
+        border-color: var(--text);
+    }
+}
+
+.na-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.na-hero-bp-right {
+    padding: 16px;
+    border-left: 1px solid var(--hair-2);
+    background:
+        repeating-linear-gradient(
+            -45deg,
+            transparent,
+            transparent 10px,
+            var(--hair) 10px,
+            var(--hair) 11px
+        ),
+        var(--card-2);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.na-om-caption {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+}
+
+.na-host-drawer {
+    margin-top: 2px;
+    padding: 12px;
+    border-radius: var(--r-control);
+    border: 1px solid var(--hair-2);
+    background: var(--bg);
+    display: grid;
+    gap: 8px;
+}
+
+.na-host-label {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.na-host-label code {
+    font-family: var(--mono);
+    color: var(--text);
+}
+
+.na-host-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.na-host-buttons {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.na-input {
+    min-height: 36px;
+    width: 100%;
+    min-width: 0;
+    padding: 6px 10px;
+    border-radius: var(--r-control);
+    border: 1px solid var(--hair-2);
+    background: var(--card);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12.5px;
+}
+
+.na-input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* ─── Offline / Setup Banner (uniform 1px frame, zero left-border stripe) ── */
+
+.na-banner-diag {
+    padding: 14px 16px;
+    border-radius: var(--r-card);
+    border: 1px solid var(--warn-line);
+    background: var(--warn-soft);
+    display: grid;
+    gap: 10px;
+}
+
+.na-banner-diag.is-err {
+    border-color: var(--err-line);
+    background: var(--err-soft);
+}
+
+.na-banner-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.na-banner-id {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+    flex: 1 1 260px;
+}
+
+.na-banner-copy {
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+}
+
+.na-banner-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+    color: var(--text);
+}
+
+.na-banner-body {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--body);
+}
+
+.na-banner-body code {
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 1px 5px;
+    border-radius: var(--r-tag);
+    background: var(--card);
+    border: 1px solid var(--hair);
+    color: var(--text);
+}
+
+/* ─── 10-Slot Grid & Toolbar ─────────────────────────────────────────────── */
+
+.na-grid-section {
+    display: grid;
+    gap: 12px;
+}
+
+.na-grid-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.na-grid-heading {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+}
+
+.na-seg {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: var(--r-control);
+    border: 1px solid var(--hair-2);
+    background: var(--card);
+}
+
+.na-seg button {
+    min-height: 30px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--r-seg);
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.na-seg button.is-active {
+    background: var(--accent-fill);
+    color: var(--accent-ink);
+}
+
+.na-seg button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.na-slots-compact-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.na-slots-open-wide {
+    grid-column: 1 / -1;
+}
+
+.na-slot-free-tile {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--r-control);
+    border: 1px dashed var(--hair-2);
+    background: var(--card);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+}
+
+.na-free-copy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.na-free-port {
+    font-weight: 700;
+    color: var(--text);
+}
+
+.na-free-label {
+    color: var(--muted);
+}
+
+/* ─── Framed App Card ────────────────────────────────────────────────────── */
+
+.na-card-framed {
+    padding: 14px 16px;
+    border: 1px solid var(--hair-2);
+    border-top: 4px solid var(--na-slot-accent, var(--accent));
+    border-radius: var(--r-card);
+    background: var(--card);
+    display: grid;
+    gap: 12px;
+}
+
+.na-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.na-card-id {
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+}
+
+.na-card-stamps {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.na-port-stamp {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: var(--r-seg);
+    background: var(--card-2);
+    border: 1px solid var(--hair-2);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--na-slot-accent, var(--accent));
+}
+
+.na-card-title {
+    margin: 2px 0 0;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+}
+
+.na-card-desc {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.na-links-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.na-link-box {
+    display: grid;
+    gap: 2px;
+    min-height: 42px;
+    padding: 7px 10px;
+    border-radius: var(--r-control);
+    border: 1px solid var(--hair-2);
+    background: var(--bg);
+    color: var(--text);
+    text-decoration: none;
+    min-width: 0;
+    transition:
+        background-color 0.14s ease,
+        border-color 0.14s ease;
+}
+
+.na-link-box.is-primary {
+    border-color: color-mix(in srgb, var(--na-slot-accent, var(--accent)) 55%, transparent);
+    background: color-mix(in srgb, var(--na-slot-accent, var(--accent)) 12%, var(--bg));
+}
+
+.na-link-box.is-internal {
+    color: var(--muted);
+}
+
+.na-link-box:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    a.na-link-box:hover {
+        border-color: var(--accent);
+        background: var(--card-2);
+    }
+}
+
+.na-link-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+}
+
+.na-link-box.is-primary .na-link-label {
+    color: var(--text);
+}
+
+.na-link-url {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.na-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.na-route-count {
+    font-size: 11.5px;
+    color: var(--muted);
+}
+
+.na-details {
+    border-top: 1px solid var(--hair);
+    padding-top: 8px;
+}
+
+.na-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+}
+
+.na-summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.na-route-list {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.na-route-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 30px;
+    padding: 3px 9px;
+    border-radius: var(--r-row);
+    background: var(--bg);
+    border: 1px solid var(--hair-2);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    text-decoration: none;
+    transition:
+        background-color 0.14s ease,
+        border-color 0.14s ease;
+}
+
+.na-route-chip:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .na-route-chip:hover {
+        border-color: var(--accent);
+        background: var(--card-2);
+    }
+}
+
+/* ─── Responsive Phone (<= 600px / 390px) & Touch ───────────────────────── */
+
+@media (max-width: 600px) {
+    .na-page {
+        padding: 12px;
+        gap: 12px;
+    }
+
+    .na-hero-blueprint,
+    .na-links-row,
+    .na-slots-compact-list {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .na-hero-bp-right {
+        border-left: 0;
+        border-top: 1px solid var(--hair-2);
+    }
+
+    .na-host-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .na-host-buttons {
+        width: 100%;
+    }
+
+    .na-host-buttons .button {
+        flex: 1;
+    }
+}
+
+@media (pointer: coarse) {
+    .na-meter-dot {
+        width: 24px;
+        height: 14px;
+    }
+
+    .na-input {
+        min-height: 44px;
+        font-size: 16px;
+    }
+
+    .na-route-chip {
+        min-height: 36px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .na-meter-dot,
+    .na-link-box,
+    .na-route-chip {
+        transition: none;
+    }
+}

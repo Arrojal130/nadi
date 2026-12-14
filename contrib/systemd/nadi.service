@@ -1,0 +1,20 @@
+# Fresh installations: replace every /path/to/ value before installing. See docs/systemd.md.
+[Unit]
+Description=Nadi (local access)
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+[Service]
+Type=exec
+Environment=PATH=/usr/bin:/bin
+EnvironmentFile=-%E/nadi/service.env
+WorkingDirectory=/path/to/nadi/checkout
+ExecStart="/path/to/node" "/path/to/nadi/checkout/bin/nadi.js" --access local --host 127.0.0.1 --port 8787 --data "/path/to/nadi-data" --cwd "%h" --no-owner-link
+Restart=on-failure
+RestartSec=5s
+KillMode=mixed
+TimeoutStopSec=20s
+UMask=0077
+
+[Install]
+WantedBy=default.target

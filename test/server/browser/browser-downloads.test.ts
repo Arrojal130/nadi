@@ -1,0 +1,716 @@
+// a bot's page saves what it downloads in the bot's own Downloads folder, and its call says where (after rakazo
+// 5c99a28d4). The shared browser is played by a Chromium on this machine, so no Docker is needed.
+import { root } from "../../env.ts";
+import assert from "node:assert/strict";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmdirSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { FileError } from "@earendil-works/pi-durable/env";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { Browsers } from "../../../src/server/browser.ts";
+import { Chromium } from "../../../src/server/browser/cdp.ts";
+import createBrowser from "../../../src/server/extensions/browser.ts";
+import type { NadiHost } from "../../../src/server/extension-runtime/host.ts";
+import { findBrowser, profileFolder } from "../../../src/server/browser/discovery.ts";
+import {
+    DOWNLOADS_UNUSABLE,
+    downloadLines,
+    downloadName,
+    nameDownload,
+    saveDownloads,
+} from "../../../src/server/browser/downloads.ts";
+
+import { MAX_DOWNLOAD_BYTES } from "../../../src/server/browser/transfer-limits.ts";
+
+const chromium = findBrowser();
+const real = {
+    skip: chromium === undefined ? "no Chromium-based browser on this machine" : false,
+} as const;
+
+let server: Server;
+let browsers: Browsers;
+let desktop: Chromium;
+let base = "";
+let shared = "";
+let bot = "";
+let page = 0;
+/** The first part of the `/slow` file: enough that the browser starts the download rather than waiting to see it. */
+const FIRST = "first ".repeat(1000);
+
+/** Ends the `/slow` file. */
+let finishSlow = () => {};
+
+before(async () => {
+    if (chromium === undefined) {
+        return;
+    }
+
+    server = createServer((request, response) => {
+        // Two files of the same name: another bot's, or the owner's, statement.
+        if (request.url === "/file" || request.url === "/other") {
+            response.writeHead(200, {
+                "content-type": "application/pdf",
+                "content-disposition": 'attachment; filename="state$ment;.pdf"',
+            });
+            response.end(request.url === "/file" ? "%PDF-1.4 statement" : "%PDF-1.4 the other one");
+
+            return;
+        }
+
+        // A file that says it is larger than a call may save, and sends a little of it.
+        if (request.url === "/huge") {
+            response.writeHead(200, {
+                "content-type": "application/octet-stream",
+                "content-disposition": 'attachment; filename="huge.bin"',
+                "content-length": String(MAX_DOWNLOAD_BYTES + 1),
+            });
+            response.write(Buffer.alloc(1024));
+
+            return;
+        }
+
+        // A file that comes in two parts: the second once the test lets it go.
+        if (request.url === "/slow") {
+            response.writeHead(200, {
+                "content-type": "application/octet-stream",
+                "content-disposition": 'attachment; filename="slow.txt"',
+                "content-length": String(FIRST.length + 5),
+            });
+            response.write(FIRST);
+            finishSlow = () => response.end("-last");
+
+            return;
+        }
+
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end(
+            `<input id="upload" type="file"><a id="get" href="/file">Get the statement</a> <a id="other" href="/other">Get the other one</a> <a id="get-blank" target="_blank" href="/file">Get in a new tab</a> <a id="other-blank" target="_blank" href="/other">Get the other in a new tab</a> <a id="huge" href="/huge">Get it all</a> <a id="slow" href="/slow">Get it slowly</a>`,
+        );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const dir = mkdtempSync(join(root, "browser-downloads-"));
+
+    shared = join(dir, "shared", "downloads");
+    bot = join(dir, "bots", "b1");
+    mkdirSync(shared, { recursive: true });
+    mkdirSync(bot, { recursive: true });
+    browsers = new Browsers({
+        dataDir: dir,
+        load: async () => undefined,
+        save: () => {},
+        remote: {
+            claims: () => true,
+            launch: async () =>
+                (desktop = await Chromium.launch(chromium, profileFolder(chromium, dir), [])),
+            downloadPath: shared,
+            downloadFiles: () => new NodeExecutionEnv({ cwd: shared }),
+        },
+    });
+});
+
+after(async () => {
+    await browsers?.closeAll({ final: true });
+    server?.closeAllConnections();
+    server?.close();
+});
+
+/** Wait until `check` holds: what the browser does with a file happens a moment after its events. */
+async function until(check: () => boolean, what: string): Promise<void> {
+    for (const started = Date.now(); !check(); await new Promise((done) => setTimeout(done, 20))) {
+        if (Date.now() - started > 10_000) {
+            throw new Error(`Timed out waiting for ${what}`);
+        }
+    }
+}
+
+/** Save the page's downloads since `after` into `folder`, as a call of the browser tool does. */
+const save = async (
+    opened: Awaited<ReturnType<Browsers["open"]>>,
+    folder: string,
+    after = 0,
+    startedAt = Date.now(),
+) =>
+    saveDownloads(opened, {
+        env: new NodeExecutionEnv({ cwd: bot }),
+        folder,
+        source: shared,
+        after,
+        startedAt,
+        context: BACKGROUND_CONTEXT,
+    });
+
+test(
+    "a click that downloads saves the file in the bot's Downloads folder and says where",
+    real,
+    async () => {
+        const opened = await browsers.open(++page);
+        const folder = join(bot, "Downloads");
+
+        await opened.navigate(base);
+        await opened.click({ selector: "#get" });
+        const first = await save(opened, folder);
+
+        assert.deepEqual(first.saved, [
+            { name: "state_ment_.pdf", path: join(folder, "state_ment_.pdf"), size: 18 },
+        ]);
+        assert.equal(readFileSync(join(folder, "state_ment_.pdf"), "utf8"), "%PDF-1.4 statement");
+        assert.deepEqual(readdirSync(shared), [], "moved out of the shared folder");
+        assert.match(downloadLines(first.saved).join("\n"), /state_ment_\.pdf \(18 bytes\)/);
+
+        // The same file again: the first is not written over, and what the last call told of is not told again.
+        await opened.click({ selector: "#get" });
+        const second = await save(opened, folder, first.seq);
+
+        assert.deepEqual(
+            second.saved.map((file) => file.name),
+            ["state_ment_ (1).pdf"],
+        );
+        assert.deepEqual((await save(opened, folder, second.seq)).saved, []);
+    },
+);
+
+test(
+    "the browser tool's click lists what it downloaded, with its path in the bot's folder",
+    real,
+    async () => {
+        const id = ++page;
+        // A bot of its own, whose Downloads folder is not there yet.
+        const cwd = join(bot, "..", "b3");
+
+        mkdirSync(cwd);
+        const host = { browsers, onHost: () => false, botOf: () => "b1" } as unknown as NadiHost;
+        const tool = createBrowser(host).tools![0]!;
+        const api = {
+            conversationId: id,
+            env: new NodeExecutionEnv({ cwd }),
+            snapshot: async () => ({ cwd }),
+        };
+        const call = (args: Record<string, unknown>) =>
+            tool.execute(args as never, api as never, BACKGROUND_CONTEXT) as Promise<{
+                output: { type: string; text?: string }[];
+                details: { downloads?: { path?: string }[] };
+            }>;
+
+        await call({ action: "navigate", url: base });
+        const clicked = await call({ action: "click", selector: "#get" });
+        const text = clicked.output[0]!.text!;
+        const path = join(cwd, "Downloads", "state_ment_.pdf");
+
+        assert.match(text, /Downloaded, into your Downloads folder:/);
+        assert.ok(text.includes(`- ${path} (18 bytes)`), text);
+        assert.deepEqual(
+            clicked.details.downloads?.map((file) => file.path),
+            [path],
+        );
+        assert.equal(readFileSync(path, "utf8"), "%PDF-1.4 statement");
+    },
+);
+
+test("Host tool uploads and concurrent downloads use each chat's own workspace", real, async () => {
+    const dir = mkdtempSync(join(root, "host-browser-files-"));
+    const local = new Browsers({ dataDir: dir, hostProfile: () => "host" });
+    const host = {
+        browsers: local,
+        onHost: () => true,
+        botOf: () => "host",
+    } as unknown as NadiHost;
+    const tool = createBrowser(host).tools![0]!;
+
+    const first = mkdtempSync(join(dir, "workspace-"));
+    const second = mkdtempSync(join(dir, "workspace-"));
+
+    const chat = async (
+        id: number,
+        cwd: string,
+        other: string,
+        selector: string,
+        expected: string,
+    ) => {
+        const api = {
+            conversationId: id,
+            env: new NodeExecutionEnv({ cwd }),
+            snapshot: async () => ({ cwd }),
+        };
+        const call = (args: object) =>
+            tool.execute(args as never, api as never, BACKGROUND_CONTEXT);
+
+        writeFileSync(join(cwd, "upload.txt"), expected);
+        await call({ action: "navigate", url: base });
+        await call({ action: "upload", selector: "#upload", paths: ["upload.txt"] });
+        assert.equal(
+            await local
+                .page(id)!
+                .evaluate("await document.querySelector('#upload').files[0].text()"),
+            expected,
+        );
+        symlinkSync(other, join(cwd, "other"), "junction");
+
+        for (const path of [join(other, "upload.txt"), "other/upload.txt"]) {
+            await assert.rejects(
+                call({ action: "upload", selector: "#upload", paths: [path] }),
+                /outside your folder/,
+            );
+        }
+
+        await call({ action: "click", selector: `${selector}-blank` });
+        await call({ action: "click", selector });
+
+        for (const file of ["state_ment_.pdf", "state_ment_ (1).pdf"]) {
+            assert.equal(readFileSync(join(cwd, "Downloads", file), "utf8"), expected);
+        }
+    };
+
+    try {
+        await Promise.all([
+            chat(1, first, second, "#get", "%PDF-1.4 statement"),
+            chat(2, second, first, "#other", "%PDF-1.4 the other one"),
+        ]);
+    } finally {
+        await local.closeAll({ final: true });
+    }
+});
+
+test("an address that is a file is downloaded, not an error", real, async () => {
+    const opened = await browsers.open(++page);
+    const folder = join(bot, "Navigated");
+    const result = await opened.navigate(`${base}/file`);
+
+    assert.deepEqual(result, { download: true });
+    assert.equal((await save(opened, folder)).saved[0]?.path, join(folder, "state_ment_.pdf"));
+});
+
+test("a Downloads folder reached through a link refuses the download", real, async () => {
+    const elsewhere = join(bot, "..", "b2");
+    const folder = join(bot, "Linked");
+
+    mkdirSync(elsewhere, { recursive: true });
+    symlinkSync(elsewhere, folder, "junction");
+    const opened = await browsers.open(++page);
+
+    await opened.navigate(base);
+    await opened.click({ selector: "#get" });
+
+    assert.deepEqual((await save(opened, folder)).saved, [
+        { name: "state_ment_.pdf", error: DOWNLOADS_UNUSABLE },
+    ]);
+    assert.deepEqual(readdirSync(elsewhere), [], "nothing in the other bot's folder");
+    assert.deepEqual(
+        readdirSync(shared),
+        [],
+        "not left in the shared folder, where every bot reads",
+    );
+});
+
+test(
+    "two Computer bots' popup downloads each reach their own bot, and the owner's stays",
+    real,
+    async () => {
+        // The owner's own statement, already in the shared folder: the browser saves each download under its guid.
+        writeFileSync(join(shared, "state_ment_.pdf"), "the owner's");
+        const one = await browsers.open(++page);
+        const two = await browsers.open(++page);
+
+        await one.navigate(base);
+        await two.navigate(base);
+        await Promise.all([
+            one.click({ selector: "#get-blank" }),
+            two.click({ selector: "#other-blank" }),
+        ]);
+        const first = await save(one, join(bot, "One"));
+        const second = await save(two, join(bot, "Two"));
+
+        assert.equal(readFileSync(first.saved[0]!.path!, "utf8"), "%PDF-1.4 statement");
+        assert.equal(readFileSync(second.saved[0]!.path!, "utf8"), "%PDF-1.4 the other one");
+        assert.equal(readFileSync(join(shared, "state_ment_.pdf"), "utf8"), "the owner's");
+        assert.deepEqual(readdirSync(shared), ["state_ment_.pdf"]);
+    },
+);
+
+test("a download that is no bot's gets the name its site gave it", real, async () => {
+    const before = new Set(readdirSync(shared));
+    const opened = await browsers.open(++page);
+
+    await opened.navigate(base);
+    // Tabs of their own, as the owner's on the computer's desktop: no page of Pi's began the downloads. Two of the
+    // same name at once are named one after the other, so neither writes over the other.
+    await Promise.all(
+        [1, 2].map(() => desktop.connection.send("Target.createTarget", { url: `${base}/other` })),
+    );
+    await until(
+        () =>
+            readdirSync(shared).filter((name) => !before.has(name) && name.endsWith(".pdf"))
+                .length === 2,
+        "the owner's downloads",
+    );
+
+    const added = readdirSync(shared)
+        .filter((name) => !before.has(name))
+        .sort();
+
+    // Both kept, each under a name of its own beside what was there.
+    assert.equal(added.length, 2, `two files: ${added.join(", ")}`);
+    assert.ok(
+        added.every((name) => /^state_ment_( \(\d+\))?\.pdf$/.test(name)),
+        `the site's name: ${added.join(", ")}`,
+    );
+
+    for (const name of added) {
+        assert.equal(readFileSync(join(shared, name), "utf8"), "%PDF-1.4 the other one");
+    }
+
+    assert.deepEqual((await save(opened, join(bot, "Owner's"))).saved, [], "not the bot's");
+});
+
+test("a download no call moved is deleted when its page closes", real, async () => {
+    const before = readdirSync(shared);
+    const id = ++page;
+    const opened = await browsers.open(id);
+
+    await opened.navigate(base);
+    await opened.click({ selector: "#get" });
+    await until(
+        () => opened.downloads().some((download) => download.state === "completed"),
+        "the download",
+    );
+    assert.equal(readdirSync(shared).length, before.length + 1, "in the shared folder");
+    await browsers.close(id);
+    await until(() => readdirSync(shared).length === before.length, "the download deleted");
+});
+
+test(
+    "a download larger than a call may save is stopped, and nothing of it stays",
+    real,
+    async () => {
+        const before = readdirSync(shared);
+        const opened = await browsers.open(++page);
+        const folder = join(bot, "Huge");
+
+        await opened.navigate(base);
+        await opened.click({ selector: "#huge" });
+
+        assert.deepEqual((await save(opened, folder)).saved, [
+            { name: "huge.bin", error: "Not saved: larger than 100 MB." },
+        ]);
+        assert.deepEqual(readdirSync(folder), []);
+        await until(() => readdirSync(shared).length === before.length, "the download deleted");
+    },
+);
+
+test("a download still going when its call ends is moved once it is done", real, async () => {
+    const opened = await browsers.open(++page);
+    const folder = join(bot, "Slow");
+
+    await opened.navigate(base);
+    await opened.click({ selector: "#slow" });
+    await until(() => opened.downloads().length > 0, "the download to begin");
+
+    // A call whose time to wait is up: the file is told of under the name it will get.
+    const { saved } = await save(opened, folder, 0, 0);
+    const path = join(folder, "slow.txt");
+
+    assert.deepEqual(saved, [
+        { name: "slow.txt", path, size: saved[0]?.size, state: "downloading" },
+    ]);
+    assert.match(downloadLines(saved).join("\n"), /still downloading/);
+    finishSlow();
+    await until(() => readdirSync(folder).includes("slow.txt"), "the file moved");
+    assert.equal(readFileSync(path, "utf8"), `${FIRST}-last`);
+});
+
+test("a deferred download is discarded if Downloads is replaced by a link", real, async () => {
+    const opened = await browsers.open(++page);
+    const folder = join(bot, "Deferred");
+    const elsewhere = mkdtempSync(join(root, "redirected-"));
+
+    await opened.navigate(base);
+    await opened.click({ selector: "#slow" });
+    await until(() => opened.downloads().length > 0, "the download to begin");
+    const { guid } = opened.downloads()[0]!;
+
+    assert.equal((await save(opened, folder, 0, 0)).saved[0]?.state, "downloading");
+    rmdirSync(folder);
+    symlinkSync(elsewhere, folder, "junction");
+    finishSlow();
+    await until(
+        () => opened.downloads()[0]?.state === "completed" && !existsSync(join(shared, guid)),
+        "the staging file to go",
+    );
+    assert.deepEqual(readdirSync(elsewhere), []);
+});
+
+test("two of the owner's downloads of one name named at once both stay", async () => {
+    const folder = mkdtempSync(join(root, "browser-naming-"));
+    const env = new NodeExecutionEnv({ cwd: folder });
+
+    writeFileSync(join(folder, "guid-a"), "A");
+    writeFileSync(join(folder, "guid-b"), "B");
+    await Promise.all([
+        nameDownload(env, join(folder, "guid-a"), "report.pdf"),
+        nameDownload(env, join(folder, "guid-b"), "report.pdf"),
+    ]);
+
+    assert.deepEqual(
+        readdirSync(folder)
+            .sort()
+            .map((name) => `${name}=${readFileSync(join(folder, name), "utf8")}`),
+        ["report (1).pdf=B", "report.pdf=A"],
+    );
+});
+
+test("Computer Camofox holds a deferred transfer until in-Computer placement completes", async () => {
+    const completion = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    let held = false;
+    const item = {
+        seq: 1,
+        guid: "fixture",
+        name: "file.txt",
+        state: "inProgress" as const,
+        received: 4,
+        total: 4,
+    };
+    let finished = false;
+    const page = {
+        closed: false,
+        downloads: () => [finished ? { ...item, state: "completed" as const } : item],
+        downloadChange: async () => {
+            await completion.promise;
+            finished = true;
+        },
+        cancelDownload: async () => assert.fail("should place, not cancel"),
+    };
+    const folder = mkdtempSync(join(root, "held-download-"));
+    const result = await saveDownloads(page, {
+        env: new NodeExecutionEnv({ cwd: folder }),
+        folder,
+        source: {
+            folder: async () => folder,
+            hold: () => {
+                held = true;
+
+                return () => {
+                    held = false;
+                    released.resolve();
+                };
+            },
+            save: async (guid, path, name) => {
+                assert.deepEqual([guid, path, name, held], ["fixture", folder, "file.txt", true]);
+
+                return { name, size: 4 };
+            },
+        },
+        after: 0,
+        startedAt: Date.now() - 15000,
+        context: BACKGROUND_CONTEXT,
+    });
+
+    assert.equal(result.saved[0]?.state, "downloading");
+    assert.equal(held, true);
+    completion.resolve();
+    await released.promise;
+    assert.equal(held, false);
+});
+
+test("a site's name for a file becomes one plain segment", () => {
+    assert.equal(downloadName("CON.txt", true), "_CON.txt");
+    assert.equal(downloadName("report:old?.pdf", true), "report_old_.pdf");
+    assert.equal(downloadName("../../.bashrc"), "_.._.bashrc");
+    assert.equal(downloadName("a$(rm -rf ~)`x`.txt"), "a_(rm -rf ~)_x_.txt");
+    assert.equal(downloadName("  report\n2026.pdf  "), "report 2026.pdf");
+    assert.equal(downloadName("..."), "download");
+    assert.equal(downloadName(""), "download");
+    assert.equal(downloadName(`${"x".repeat(200)}.pdf`), `${"x".repeat(76)}.pdf`);
+});
+
+test("Windows download paths use the workspace drive and reject a redirected Downloads folder", async () => {
+    const folder = "C:\\Workspace\\Downloads";
+    const env = new NodeExecutionEnv({ cwd: root });
+    const renames: string[][] = [];
+    let canonical = "c:\\workspace\\DOWNLOADS";
+
+    env.createDir = async () => ({ ok: true, value: undefined });
+    env.canonicalPath = async () => ({ ok: true, value: canonical });
+
+    env.fileInfo = async (path) => {
+        if (path === folder) {
+            return {
+                ok: true,
+                value: { path, name: "Downloads", kind: "directory", size: 0, mtimeMs: 0 },
+            };
+        }
+
+        if (path === "D:\\stage\\guid") {
+            return { ok: true, value: { path, name: "guid", kind: "file", size: 3, mtimeMs: 0 } };
+        }
+
+        return { ok: false, error: new FileError("not_found", "missing", path) };
+    };
+
+    env.renameFile = async (from, to) => {
+        renames.push([from, to]);
+
+        return { ok: true, value: undefined };
+    };
+
+    env.remove = async () => ({ ok: true, value: undefined });
+
+    const options = {
+        env,
+        folder,
+        source: "D:\\stage",
+        after: 0,
+        startedAt: Date.now(),
+        context: BACKGROUND_CONTEXT,
+    };
+    const transfer = () =>
+        saveDownloads(
+            {
+                closed: false,
+                downloads: () => [
+                    {
+                        seq: 1,
+                        guid: "guid",
+                        name: "CON.txt",
+                        state: "completed",
+                        total: 3,
+                        received: 3,
+                    },
+                ],
+                cancelDownload: async () => {},
+                downloadChange: async () => {},
+            },
+            options,
+        );
+    const path = "C:\\Workspace\\Downloads\\_CON.txt";
+
+    assert.deepEqual((await transfer()).saved, [{ name: "_CON.txt", path, size: 3 }]);
+    assert.deepEqual(renames, [["D:\\stage\\guid", path]]);
+    canonical = "C:\\Elsewhere";
+    assert.deepEqual((await transfer()).saved, [{ name: "_CON.txt", error: DOWNLOADS_UNUSABLE }]);
+    assert.equal(renames.length, 1);
+});
+
+test("Computer bot on /nadi keeps Chromium downloads in the Computer volume and reports the volume path", async () => {
+    const volumeDownloads = "/home/nadi/shared/downloads";
+    const files = new Map<string, string>([[`${volumeDownloads}/dl-guid`, "%PDF-1.4 vol"]]);
+    const renames: [string, string][] = [];
+    const removed: string[] = [];
+    const env = new NodeExecutionEnv({ cwd: root });
+
+    env.createDir = async () => ({ ok: true, value: undefined });
+    env.canonicalPath = async (path) => ({ ok: true, value: path });
+
+    env.fileInfo = async (path) => {
+        if (path === volumeDownloads) {
+            return {
+                ok: true,
+                value: { path, name: "downloads", kind: "directory", size: 0, mtimeMs: 0 },
+            };
+        }
+
+        const content = files.get(path);
+
+        if (content !== undefined) {
+            return {
+                ok: true,
+                value: { path, name: "dl", kind: "file", size: content.length, mtimeMs: 0 },
+            };
+        }
+
+        return { ok: false, error: new FileError("not_found", "missing", path) };
+    };
+
+    env.renameFile = async (from, to) => {
+        if (to.startsWith("/nadi/")) {
+            return { ok: false, error: new FileError("unknown", "EXDEV", to) };
+        }
+
+        renames.push([from, to]);
+        files.set(to, files.get(from)!);
+        files.delete(from);
+
+        return { ok: true, value: undefined };
+    };
+
+    env.remove = async (path) => {
+        removed.push(path);
+        files.delete(path);
+
+        return { ok: true, value: undefined };
+    };
+
+    const tab = {
+        shared: true,
+        hostDownloadPath: undefined,
+        closed: false,
+        url: "https://example.test",
+        title: "Example",
+        viewport: { width: 1280, height: 720 },
+        downloadsTold: 0,
+        logs: () => [],
+        downloads: (after = 0) =>
+            after >= 1
+                ? []
+                : [
+                      {
+                          seq: 1,
+                          guid: "dl-guid",
+                          name: "report.pdf",
+                          state: "completed" as const,
+                          total: 12,
+                          received: 12,
+                      },
+                  ],
+        cancelDownload: async () => {},
+        downloadChange: async () => {},
+        click: async () => ({ label: "Download" }),
+        purchase: async () => undefined,
+    };
+    const host = {
+        browsers: {
+            downloadPath: volumeDownloads,
+            open: async () => tab,
+            use: async (_id: number, fn: () => unknown) => fn(),
+        },
+        onHost: () => false,
+        botOf: () => ({ id: "om", name: "Om", kind: "computer", computerSlug: "om" }),
+    } as unknown as NadiHost;
+    const tool = createBrowser(host).tools![0]!;
+    const result = (await tool.execute(
+        { action: "click", selector: "#dl" } as never,
+        {
+            conversationId: 7,
+            env,
+            snapshot: async () => ({ cwd: "/nadi/bots/om" }),
+        } as never,
+        BACKGROUND_CONTEXT,
+    )) as { output: { text?: string }[]; details: { downloads?: { path?: string }[] } };
+
+    const expected = `${volumeDownloads}/report.pdf`;
+
+    assert.deepEqual(renames, [[`${volumeDownloads}/dl-guid`, expected]]);
+    assert.deepEqual(removed, []);
+    assert.equal(files.get(expected), "%PDF-1.4 vol");
+    assert.deepEqual(
+        result.details.downloads?.map((d) => d.path),
+        [expected],
+    );
+    assert.ok(
+        result.output
+            .map((c) => c.text ?? "")
+            .join("\n")
+            .includes(expected),
+    );
+});

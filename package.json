@@ -1,0 +1,79 @@
+{
+    "name": "nadi",
+    "version": "0.16.0",
+    "description": "Nadi — persistent AI bots (led by Om) on one shared computer: a durable, multiplayer, mobile-first web app built on Pi Durable",
+    "private": true,
+    "type": "module",
+    "license": "AGPL-3.0-only",
+    "author": "Heeervas",
+    "contributors": [
+        "Tanner Middleton (Pi Pocket, https://github.com/TannerMidd/pi-pocket)",
+        "noid-one (noid-bot)"
+    ],
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/Heeervas/nadi.git"
+    },
+    "homepage": "https://github.com/Heeervas/nadi#readme",
+    "bugs": {
+        "url": "https://github.com/Heeervas/nadi/issues"
+    },
+    "bin": {
+        "nadi": "bin/nadi.js"
+    },
+    "engines": {
+        "node": ">=22.19"
+    },
+    "scripts": {
+        "start": "node bin/nadi.js",
+        "dev": "node bin/nadi.js --cwd .",
+        "check": "tsc --noEmit -p . && node test/types-file.ts && node scripts/validation/check-reference.mjs && node scripts/validation/context-size.mjs",
+        "check:fast": "tsc --noEmit --incremental --tsBuildInfoFile /tmp/nadi-tsc.tsbuildinfo -p . && node test/types-file.ts && node scripts/validation/check-reference.mjs && node scripts/validation/context-size.mjs",
+        "test": "node scripts/validation/run-tests.ts",
+        "test:changed": "node scripts/validation/test-select.ts",
+        "health:prompt": "NADI_PROMPT_BUDGET=12000 NADI_FEEDBACK_PROMPT_BUDGET=1100 node --test --test-timeout=120000 test/server/models/functions/prompt-budget.test.ts",
+        "format": "eslint --fix --prune-suppressions . && prettier --write .",
+        "quality": "scripts/validation/quality-gate.sh",
+        "format:check": "prettier --check . && eslint .",
+        "format:check:fast": "prettier --check --cache --cache-location /tmp/nadi-prettier-cache . && eslint --cache --cache-location /tmp/nadi-eslint-cache .",
+        "lint": "eslint ."
+    },
+    "dependencies": {
+        "@earendil-works/chord": "1.10.0",
+        "@earendil-works/pi-ai": "1.10.0",
+        "@earendil-works/pi-codemode": "1.10.0",
+        "@earendil-works/pi-coding-agent": "1.10.0",
+        "@earendil-works/pi-durable": "1.10.0",
+        "@earendil-works/pi-env": "1.10.0",
+        "@earendil-works/pi-mcp": "1.10.0",
+        "@earendil-works/pi-schema": "1.10.0",
+        "@xterm/addon-fit": "0.11.0",
+        "@xterm/xterm": "6.0.0",
+        "dompurify": "^3.5.1",
+        "htm": "^3.1.1",
+        "jiti": "2.7.0",
+        "katex": "^0.19.1",
+        "marked": "^18.4.0",
+        "minimatch": "11.0.9",
+        "pele": "^1.13.0",
+        "preact": "^11.3.0",
+        "qrcode": "^1.5.4",
+        "samskara": "github:Heeervas/samskara#v0.5.0",
+        "typebox": "1.3.27",
+        "undici": "8.12.4",
+        "yaml": "2.9.0"
+    },
+    "overrides": {
+        "undici": "$undici"
+    },
+    "devDependencies": {
+        "@stylistic/eslint-plugin": "5.10.0",
+        "@types/node": "^26.6.5",
+        "@types/qrcode": "^1.5.6",
+        "eslint": "^10.12.0",
+        "eslint-config-prettier": "10.1.8",
+        "prettier": "3.9.10",
+        "typescript": "^6.0.3",
+        "typescript-eslint": "^8.71.1"
+    }
+}

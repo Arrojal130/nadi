@@ -1,0 +1,10 @@
+^bin/pi-pocket\.js$
+^web/themes/pocket/theme\.(css|json)$
+^docs/extensions/reference/pocket\.md$
+^src/server/extension-names\.ts:[0-9]+:noid-(classify|evals|external-history|feedback|mcp|skill-organize|tools-ui|transcription|vision)\.ts$
+^src/server/docs\.ts:[0-9]+:(pocket\.(deleted|sessions|noid-compaction)|x\.noid\.bot-policies)$
+^src/server/session-tools\.ts:[0-9]+:noid-sessions$
+^src/server/app\.ts:[0-9]+:pocket\.sqlite$
+^src/server/auth\.ts:[0-9]+:pocket_auth$
+^src/server/http/io\.ts:[0-9]+:x-pocket$
+^docs-site/(README\.md|public/icon\.svg|src/styles/nadi\.css):[0-9]+:Pi Pocket$

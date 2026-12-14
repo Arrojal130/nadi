@@ -1,0 +1,9 @@
+[Unit]
+Description=Publish a verified Hermes SQLite backup
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=1h
+# Replace all three /path/to/... arguments before installation.
+ExecStart=/usr/bin/python3 /path/to/sqlite-wal-backup.py --hermes-root /path/to/hermes-root --dest /path/to/private-backups --keep 2 --min-free-mb 1024 --min-interval-hours 72

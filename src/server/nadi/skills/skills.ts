@@ -1,0 +1,641 @@
+/**
+ * Pi's skills for a session's folder, from the places Pi's CLI looks, in its order. The first skill of a name wins:
+ *
+ * 1. `.pi/skills/` in the session's folder, unless Pi was told not to trust the project.
+ * 2. `.agents/skills/` in the session's folder and each folder above it, nearest first, up to the root of its git
+ *    repository, or to `/` outside one. Only in a project Pi trusts, below.
+ * 3. The skill paths in Pi's settings.
+ * 4. `skills/` in Pi's folder (`~/.pi/agent/skills/`).
+ * 5. `~/.agents/skills/`, for every session.
+ *
+ * The `skills` setting works as in Pi: a relative path is from Pi's folder; `-path` and `+path` (exact), and `!pattern`
+ * (a glob) turn skills off or on, and so does a plain glob among the paths. The exclusions count for the settings'
+ * paths and for places 4 and 5, not for the project's own folders (only the project's own settings reach those).
+ *
+ * Pi trusts a project when its trust store (`trust.json` in Pi's folder) says so for the folder or one above it, or
+ * says nothing and Pi's `defaultProjectTrust` setting is "always". Where it says nothing, the CLI asks when it starts.
+ * Nadi asks its owner (`readProjectTrust` says when) and saves the answer in the same store, with the three
+ * answers the CLI's `/trust` saves (`saveProjectTrust`); until then the project is not trusted, as when Pi runs without
+ * a terminal. Pi also asks before it loads `.pi/skills/`: Nadi loads those until it is told not to trust the
+ * project (a saved "no", or `defaultProjectTrust` "never"), as it always has, and then leaves them out as Pi does.
+ *
+ * The search for `.agents/skills/` stops at the repository's root, as Pi's loading does; Pi's question also counts
+ * folders above the root, whose skills it never loads, so Nadi does not ask about those.
+ *
+ * This follows `addAutoDiscoveredResources`, `collectAncestorAgentsSkillDirs`, `resolveLocalEntries`, `applyPatterns`,
+ * and `isEnabledByOverrides` in `dist/core/package-manager.js`,
+ * `resolveProjectTrusted` in `dist/core/project-trust.js`, and `getProjectTrustOptions` in `dist/core/trust-manager.js`
+ * of @earendil-works/pi-coding-agent, which the package does not export: check them when updating Pi. Pi's
+ * `DefaultPackageManager.resolve` is the one export that applies the setting, but it is async, takes the project's
+ * trust from Pi's own settings object, and loads package skills: Nadi keeps its trust code and its folders.
+ * `test/server/skills/skills.test.ts` checks the skills against Pi's own loader.
+ */
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
+import {
+    CONFIG_DIR_NAME,
+    createSyntheticSourceInfo,
+    loadSkills,
+    loadSkillsFromDir,
+    ProjectTrustStore,
+    type Skill,
+} from "@earendil-works/pi-coding-agent";
+import { minimatch } from "minimatch";
+
+/** An exact allow list, a deny list, or unrestricted. Legacy frozen allow lists stay arrays. */
+export type SkillList = readonly string[] | { exclude: readonly string[] } | undefined;
+
+export function fitsSkillList(names: readonly string[], allowed: SkillList): boolean {
+    if (allowed === undefined) {
+        return true;
+    }
+
+    return "exclude" in allowed
+        ? names.every((name) => !allowed.exclude.includes(name))
+        : names.every((name) => allowed.includes(name));
+}
+
+/** Narrow an already resolved catalogue; don't change trust, precedence or explicit invocation. */
+export function filterSkills<T extends { name: string }>(
+    candidates: readonly T[],
+    selected: SkillList,
+): readonly T[] {
+    return selected === undefined
+        ? candidates
+        : candidates.filter(({ name }) => fitsSkillList([name], selected));
+}
+
+/** What, besides the session's folder, says where skills are. */
+export type SkillSources = {
+    /** Pi's folder (`~/.pi/agent`): its `skills/`, and `trust.json`, which projects Pi was told to trust or not. */
+    agentDir: string;
+    /** The home folder, whose `.agents/skills/` every session has. */
+    home: string;
+    /** The skill paths in Pi's settings. */
+    settingsPaths: readonly string[];
+    /** Pi's `defaultProjectTrust` setting: whether a project nobody decided about is trusted. */
+    defaultProjectTrust: "always" | "never" | "ask";
+    /** a bot's own skill folders (`nadi/skills/skill-folders.ts`): after the project's, before Pi's places. */
+    botFolders?: readonly string[];
+    /** the owner's global skill folders: after every other place, so they never replace a skill. */
+    globalFolders?: readonly string[];
+    /** built-in skills shipped with Nadi: lowest precedence, so any project/user/global skill overrides them. */
+    builtInDirs?: readonly string[];
+};
+
+/** The root of the git repository `folder` is in, or undefined outside one. */
+function gitRoot(folder: string): string | undefined {
+    for (let current = folder; ; current = dirname(current)) {
+        if (existsSync(join(current, ".git"))) {
+            return current;
+        }
+
+        if (dirname(current) === current) {
+            return undefined;
+        }
+    }
+}
+
+/** The project's `.agents/skills/` folders, nearest first: in `cwd` and above it, up to its repository's root. */
+function projectAgentsFolders(cwd: string, home: string): string[] {
+    const top = gitRoot(cwd);
+    const own = resolve(home, ".agents", "skills");
+    const folders: string[] = [];
+
+    for (let current = cwd; ; current = dirname(current)) {
+        const folder = join(current, ".agents", "skills");
+
+        // The home folder's is everyone's, not the project's, even in a session in the home folder.
+        if (folder !== own && existsSync(folder)) {
+            folders.push(folder);
+        }
+
+        if (current === top || dirname(current) === current) {
+            return folders;
+        }
+    }
+}
+
+type SkillBatch = ReturnType<typeof loadSkills>;
+
+function skillBatchAt(path: string, cwd: string, { agentDir }: SkillSources): SkillBatch {
+    if (!existsSync(path)) {
+        return { skills: [], diagnostics: [] };
+    }
+
+    if (statSync(path).isDirectory()) {
+        return loadSkillsFromDir({ dir: path, source: "path" });
+    }
+
+    return loadSkills({ cwd, agentDir, skillPaths: [path], includeDefaults: false });
+}
+
+/** Extra places do not use Pi's exclusions and can be skipped if unreadable. */
+function extraBatches(folders: readonly string[] | undefined, scan: (path: string) => SkillBatch) {
+    return (folders ?? []).flatMap((folder) => {
+        try {
+            return [scan(folder)];
+        } catch {
+            return [];
+        }
+    });
+}
+
+/** Whether `path` is an override (`!`, `+`, `-`) or a glob, rather than a plain path, among Pi's settings entries. */
+const isPattern = (path: string) => /^[-+!]|[*?]/.test(path);
+
+/**
+ * The files `entries` (Pi's `skills` setting) leave on, as Pi's `applyPatterns` decides, with paths and globs from
+ * `base`. A plain glob includes, `!` excludes, `+` puts an exact path back, and `-` takes an exact path out.
+ */
+function enabledBy(
+    { skills, diagnostics }: SkillBatch,
+    entries: string[],
+    base: string,
+    home: string,
+): SkillBatch {
+    const posix = (path: string) => path.split(sep).join("/");
+    const unTilde = (path: string) =>
+        path === "~" ? home : path.startsWith("~/") ? join(home, path.slice(2)) : path;
+    const withKey = (key: string) =>
+        entries.filter((each) => each.startsWith(key)).map((each) => each.slice(1));
+    const [excludes, forceIn, forceOut] = ["!", "+", "-"].map(withKey) as [
+        string[],
+        string[],
+        string[],
+    ];
+    const includes = entries.filter((each) => !/^[-+!]/.test(each));
+
+    const matches = (file: string, patterns: string[], exact: boolean) => {
+        const skill = basename(file) === "SKILL.md";
+        const places = [file, ...(skill ? [dirname(file)] : [])];
+        const keys = places.flatMap((each) => [posix(relative(base, each)), posix(each)]);
+
+        return patterns.some((pattern) => {
+            const form = posix(unTilde(exact ? pattern.replace(/^\.[/\\]/, "") : pattern));
+
+            return exact
+                ? keys.includes(form)
+                : [...keys, ...places.map((each) => basename(each))].some((key) =>
+                      minimatch(key, form),
+                  );
+        });
+    };
+
+    const enabled = skills.filter(({ filePath: file }) => {
+        let on = includes.length === 0 || matches(file, includes, false);
+
+        on &&= !matches(file, excludes, false);
+        on ||= matches(file, forceIn, true);
+
+        return on && !matches(file, forceOut, true);
+    });
+    const paths = new Set(enabled.map(({ filePath }) => filePath));
+
+    return {
+        skills: enabled,
+        diagnostics: diagnostics.filter(({ path }) => path === undefined || paths.has(path)),
+    };
+}
+
+/** The answers Pi's `/trust` offers: trust the folder, trust the folder above it (and so this one too), or not. */
+export type TrustChoice = "trust" | "trust-parent" | "distrust";
+
+/** A decision in Pi's trust store: the folder it was saved for, and whether Pi trusts it and the folders in it. */
+type Saved = { path: string; trusted: boolean };
+
+/** Whether Pi trusts a session's project, and the project skills that load only while it does. */
+export type ProjectTrust = {
+    /** The session's folder, as the trust store names it: links resolved. */
+    folder: string;
+    /** The folder above it, which "trust-parent" trusts; absent at the top. */
+    parent?: string;
+    /** The decision saved for the folder or the nearest folder above it; null when there is none. */
+    saved: Saved | null;
+    /** Pi's `defaultProjectTrust` setting: it decides for a folder without a saved decision. */
+    defaultProjectTrust: SkillSources["defaultProjectTrust"];
+    /** Whether Pi trusts the project now. */
+    trusted: boolean;
+    /** The project's `.agents/skills/` folders. */
+    folders: string[];
+    /** The skills in them. */
+    skills: { name: string; description: string }[];
+    /** The skills in its `.pi/skills/`, which load unless Pi was told not to trust it. */
+    ownSkills: { name: string; description: string }[];
+    /** The project has a .pi/settings.json file, whose model defaults require trust. */
+    settings: boolean;
+    /** Whether to ask the owner: project skills or settings exist, no decision applies, and Pi's setting is to ask. */
+    ask: boolean;
+    /** Pi's trust store cannot be read: nothing is trusted, and no answer can be saved until it is mended. */
+    unreadable?: true;
+};
+
+/** A folder as the trust store names it: links resolved, when it exists. */
+function canonical(folder: string): string {
+    try {
+        return realpathSync(folder);
+    } catch {
+        return resolve(folder);
+    }
+}
+
+/** The decision saved for `cwd` or the nearest folder above it: null for none, undefined for an unreadable store. */
+function savedDecision(cwd: string, agentDir: string): Saved | null | undefined {
+    try {
+        const entry = new ProjectTrustStore(agentDir).getEntry(cwd);
+
+        return entry === null ? null : { path: entry.path, trusted: entry.decision };
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * What Pi decided about a project, as it decides without asking: trusted, not trusted (a saved "no", or
+ * `defaultProjectTrust` "never"), or nothing yet, which includes a trust store that cannot be read.
+ */
+type Decision = "trusted" | "distrusted" | "undecided";
+
+function decides(saved: Saved | null | undefined, sources: SkillSources): Decision {
+    if (saved === undefined) {
+        return "undecided";
+    }
+
+    if (saved !== null) {
+        return saved.trusted ? "trusted" : "distrusted";
+    }
+
+    return sources.defaultProjectTrust === "always"
+        ? "trusted"
+        : sources.defaultProjectTrust === "never"
+          ? "distrusted"
+          : "undecided";
+}
+
+/**
+ * Whether Pi was told not to trust the project a session in `cwd` works in (a saved "no", or `defaultProjectTrust`
+ * "never"), for what of its own `.pi` folder trust gates: its `.pi/prompts` stay out then, as its `.pi/skills` do. The
+ * trust store is read only for a project with `.pi/prompts`.
+ */
+export function projectDistrusted(cwd: string, sources: SkillSources): boolean {
+    const folder = resolve(cwd);
+
+    return (
+        existsSync(join(folder, CONFIG_DIR_NAME, "prompts")) &&
+        decides(savedDecision(folder, sources.agentDir), sources) === "distrusted"
+    );
+}
+
+/** Project discovery checks trust each pass, before reading any project skill. */
+function projectSkillPlaces(folder: string, sources: SkillSources): string[] {
+    const own = join(folder, CONFIG_DIR_NAME, "skills");
+    const hasOwn = existsSync(own);
+    const agents = projectAgentsFolders(folder, sources.home);
+    const decision =
+        hasOwn || agents.length > 0
+            ? decides(savedDecision(folder, sources.agentDir), sources)
+            : "undecided";
+
+    return [
+        ...(hasOwn && decision !== "distrusted" ? [own] : []),
+        ...(decision === "trusted" ? agents : []),
+    ];
+}
+
+function skillPlaces(cwd: string, sources: SkillSources): SkillBatch[] {
+    const folder = resolve(cwd);
+    const { agentDir, home, settingsPaths: entries } = sources;
+    const project = projectSkillPlaces(folder, sources);
+    const scanned = new Map<string, SkillBatch>();
+
+    const scan = (path: string) => {
+        let batch = scanned.get(path);
+
+        if (batch === undefined) {
+            batch = skillBatchAt(path, folder, sources);
+            scanned.set(path, batch);
+        }
+
+        return batch;
+    };
+
+    const patterns = entries.filter(isPattern);
+    const overrides = entries.filter((each) => /^[-+!]/.test(each));
+    const listed = entries
+        .filter((each) => !isPattern(each))
+        .map((raw) => {
+            const each = raw.trim();
+
+            return scan(
+                resolve(agentDir, each.startsWith("~/") ? join(home, each.slice(2)) : each),
+            );
+        });
+
+    return [
+        ...project.map(scan),
+        ...extraBatches(sources.botFolders, scan),
+        ...listed.map((batch) => enabledBy(batch, patterns, agentDir, home)),
+        enabledBy(scan(join(agentDir, "skills")), overrides, agentDir, home),
+        enabledBy(scan(join(home, ".agents", "skills")), overrides, join(home, ".agents"), home),
+        ...extraBatches(sources.globalFolders, scan),
+        ...extraBatches(sources.builtInDirs, scan),
+    ];
+}
+
+function comparisonKey(path: string): string {
+    const absolute = resolve(path);
+
+    return process.platform === "win32" ? absolute.toLowerCase() : absolute;
+}
+
+function skillSource(skill: Skill, user: string, project: string) {
+    const file = comparisonKey(skill.filePath);
+    const within = (root: string) => file === root || file.startsWith(`${root}${sep}`);
+    let scope: Skill["sourceInfo"]["scope"] = "temporary";
+
+    if (within(user)) {
+        scope = "user";
+    } else if (within(project)) {
+        scope = "project";
+    }
+
+    return createSyntheticSourceInfo(skill.filePath, {
+        source: "local",
+        scope,
+        baseDir: skill.baseDir,
+    });
+}
+
+/** Merge Pi's parsed directory batches without reading the selected files again. */
+function mergeSkills(batches: SkillBatch[], cwd: string, agentDir: string): SkillBatch {
+    const skills = new Map<string, Skill>();
+    const seen = new Set<string>();
+    const diagnostics = batches.flatMap((batch) => batch.diagnostics);
+    const user = comparisonKey(join(agentDir, "skills"));
+    const project = comparisonKey(join(resolve(cwd), CONFIG_DIR_NAME, "skills"));
+
+    for (const { skills: batch } of batches) {
+        for (const skill of batch) {
+            const key = comparisonKey(tryRealpath(skill.filePath));
+
+            if (seen.has(key)) {
+                continue;
+            }
+
+            const winner = skills.get(skill.name);
+
+            if (winner !== undefined) {
+                diagnostics.push({
+                    type: "collision",
+                    message: `name "${skill.name}" collision`,
+                    path: skill.filePath,
+                    collision: {
+                        resourceType: "skill",
+                        name: skill.name,
+                        winnerPath: winner.filePath,
+                        loserPath: skill.filePath,
+                    },
+                });
+            } else {
+                skills.set(skill.name, { ...skill, sourceInfo: skillSource(skill, user, project) });
+                seen.add(key);
+            }
+        }
+    }
+
+    return { skills: [...skills.values()], diagnostics };
+}
+
+/** Pi's skills for a session in `cwd`: the first of each name, from `skillPlaces`. */
+export function loadSessionSkills(cwd: string, sources: SkillSources): Skill[] {
+    return mergeSkills(skillPlaces(cwd, sources), cwd, sources.agentDir).skills;
+}
+
+/** Whether Pi trusts the project a session in `cwd` works in, and the project skills that wait for it. */
+export function readProjectTrust(cwd: string, sources: SkillSources): ProjectTrust {
+    const folder = canonical(cwd);
+    const parent = dirname(folder);
+    const saved = savedDecision(cwd, sources.agentDir);
+    const folders = projectAgentsFolders(resolve(cwd), sources.home);
+    const own = join(resolve(cwd), CONFIG_DIR_NAME, "skills");
+    const skillsIn = (paths: string[]) =>
+        paths.length === 0
+            ? []
+            : loadSkills({
+                  cwd,
+                  agentDir: sources.agentDir,
+                  skillPaths: paths,
+                  includeDefaults: false,
+              }).skills.map(({ name, description }) => ({ name, description }));
+    const skills = skillsIn(folders);
+    const ownSkills = skillsIn(existsSync(own) ? [own] : []);
+    const settings = existsSync(join(folder, CONFIG_DIR_NAME, "settings.json"));
+
+    return {
+        folder,
+        ...(parent === folder ? {} : { parent }),
+        saved: saved ?? null,
+        defaultProjectTrust: sources.defaultProjectTrust,
+        trusted: decides(saved, sources) === "trusted",
+        folders,
+        skills,
+        ownSkills,
+        settings,
+        // Empty skill folders do not ask, but a settings-only project does. An unreadable trust store cannot save.
+        ask:
+            (skills.length > 0 || settings) &&
+            saved === null &&
+            sources.defaultProjectTrust === "ask",
+        ...(saved === undefined ? { unreadable: true as const } : {}),
+    };
+}
+
+/** Save an answer to "trust this project?" for a session in `cwd` in Pi's trust store, as Pi's `/trust` saves it. */
+export function saveProjectTrust(cwd: string, agentDir: string, choice: TrustChoice): void {
+    const folder = canonical(cwd);
+    const parent = dirname(folder);
+    const store = new ProjectTrustStore(agentDir);
+
+    if (choice !== "trust-parent") {
+        store.set(folder, choice === "trust");
+
+        return;
+    }
+
+    if (parent === folder) {
+        throw new Error(`${folder} has no folder above it.`);
+    }
+
+    // The folder's own decision goes, so the one for the folder above applies to it.
+    store.setMany([
+        { path: parent, decision: true },
+        { path: folder, decision: null },
+    ]);
+}
+
+export type SkillCategoryRoot = {
+    dir: string;
+    project?: boolean;
+    builtIn?: boolean;
+    externalKind?: "bot" | "global";
+    externalLabel?: string;
+};
+
+export type SkillSourceKind = "project" | "builtin" | "bot" | "global" | "general" | "other";
+
+function normalizePosix(path: string): string {
+    const normalized = posix.normalize(path.replaceAll("\\", "/"));
+
+    return normalized.length > 1 ? normalized.replace(/\/+$/, "") : normalized;
+}
+
+function tryRealpath(path: string): string {
+    try {
+        return realpathSync(path);
+    } catch {
+        return path;
+    }
+}
+
+function matchCategoryRoot(
+    filePath: string,
+    roots: readonly SkillCategoryRoot[],
+    real: boolean,
+): (SkillCategoryRoot & { file: string }) | undefined {
+    const file = normalizePosix(real ? tryRealpath(filePath) : filePath);
+    const ordered = roots
+        .map((root) => ({
+            ...root,
+            dir: normalizePosix(real ? tryRealpath(root.dir) : root.dir),
+        }))
+        .filter((root) => root.dir !== "")
+        .sort((a, b) => b.dir.length - a.dir.length);
+
+    for (const root of ordered) {
+        const prefix = root.dir === "/" ? "/" : `${root.dir}/`;
+
+        if (file.startsWith(prefix)) {
+            return { ...root, file };
+        }
+    }
+
+    return undefined;
+}
+
+/**
+ * Derive a display category from a skill's file path against known skill roots without exposing raw host paths.
+ */
+export function skillSourceKind(
+    filePath: string,
+    roots: readonly SkillCategoryRoot[],
+): SkillSourceKind {
+    const matched =
+        matchCategoryRoot(filePath, roots, false) ?? matchCategoryRoot(filePath, roots, true);
+
+    if (matched === undefined) {
+        return "other";
+    }
+
+    if (matched.externalKind !== undefined) {
+        return matched.externalKind;
+    }
+
+    if (matched.project === true) {
+        return "project";
+    }
+
+    return matched.builtIn === true ? "builtin" : "general";
+}
+
+export function skillCategory(filePath: string, roots: readonly SkillCategoryRoot[]): string {
+    const matched =
+        matchCategoryRoot(filePath, roots, false) ?? matchCategoryRoot(filePath, roots, true);
+
+    if (matched === undefined) {
+        return "Other";
+    }
+
+    const prefix = matched.dir === "/" ? "/" : `${matched.dir}/`;
+    const segments = matched.file.slice(prefix.length).split("/").filter(Boolean);
+    const dirs = segments.at(-1) === "SKILL.md" ? segments.slice(0, -2) : segments.slice(0, -1);
+    const group = dirs.slice(0, 2).join("/");
+
+    if (matched.externalKind !== undefined) {
+        const label = matched.externalLabel || basename(matched.dir) || "External";
+
+        return group === "" ? `External · ${label}` : `External · ${label} / ${group}`;
+    }
+
+    if (group === "") {
+        return matched.project === true
+            ? "Project"
+            : matched.builtIn === true
+              ? "Built-in"
+              : "General";
+    }
+
+    return matched.project === true
+        ? `Project / ${group}`
+        : matched.builtIn === true
+          ? `Built-in / ${group}`
+          : group;
+}
+
+/** The plain paths in Pi's `skills` setting (no overrides or globs), absolute, in order. */
+export function settingsEntries(sources: SkillSources): string[] {
+    return sources.settingsPaths.flatMap((raw) => {
+        const each = raw.trim();
+
+        if (isPattern(raw) || each === "") {
+            return [];
+        }
+
+        return [
+            resolve(
+                sources.agentDir,
+                each === "~"
+                    ? sources.home
+                    : each.startsWith("~/")
+                      ? join(sources.home, each.slice(2))
+                      : each,
+            ),
+        ];
+    });
+}
+
+/** Host skill roots for categorizing discovered skills, project folders first. */
+export function skillCategoryRoots(cwd: string, sources: SkillSources): SkillCategoryRoot[] {
+    const folder = resolve(cwd);
+    const settingsRoots: SkillCategoryRoot[] = [];
+
+    for (const dir of settingsEntries(sources)) {
+        try {
+            if (statSync(dir).isDirectory()) {
+                settingsRoots.push({ dir });
+            }
+        } catch {
+            // Unreadable or missing settings paths cannot provide directory roots.
+        }
+    }
+
+    const builtInRoots: SkillCategoryRoot[] = [];
+
+    for (const dir of sources.builtInDirs ?? []) {
+        try {
+            if (statSync(dir).isDirectory()) {
+                builtInRoots.push({ dir, builtIn: true });
+            }
+        } catch {
+            // Missing or unreadable built-in skill directory is skipped.
+        }
+    }
+
+    return [
+        { dir: join(folder, CONFIG_DIR_NAME, "skills"), project: true },
+        ...projectAgentsFolders(folder, sources.home).map((dir) => ({ dir, project: true })),
+        { dir: join(sources.agentDir, "skills") },
+        { dir: join(sources.home, ".agents", "skills") },
+        ...settingsRoots,
+        ...builtInRoots,
+    ];
+}

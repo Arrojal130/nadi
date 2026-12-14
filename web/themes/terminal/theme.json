@@ -1,0 +1,7 @@
+{
+    "themeApi": 1,
+    "name": "Terminal",
+    "description": "Tighter corners, quiet mono metadata, an accent cursor bar on the active row, and │ status segments.",
+    "author": "Nadi",
+    "minNadi": "0.14.0"
+}

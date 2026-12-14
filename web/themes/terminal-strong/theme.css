@@ -1,0 +1,115 @@
+/*
+ * Terminal Strong: sharp corners, mono chrome (while keeping conversation prose in sans), dashed pane dividers,
+ * inverted active sidebar rows, left-bar prompts, and a framed status bar.
+ */
+@import "wash.css";
+
+:root {
+    --r-mark: 0;
+    --r-tag: 0;
+    --r-seg: 0;
+    --r-row: 0;
+    --r-control: 0;
+    --r-card: 0;
+    --r-window: 0;
+    --r-sheet: 0;
+    --r-float: 0;
+    --window-border-active: var(--accent);
+    --window-ring: none;
+}
+
+/* Mono chrome; conversation prose and message input stay in sans. */
+[data-part~="sidebar"],
+[data-part~="drawer"],
+[data-part~="topbar"],
+[data-part~="pane-tabs"],
+[data-part~="composer-tools"],
+[data-part~="sheet-head"],
+[data-part~="home-actions"] {
+    font-family: var(--mono);
+}
+
+[data-part~="reply"],
+[data-part~="prompt-text"],
+[data-part~="message-box"] textarea {
+    font-family: var(--sans);
+}
+
+[data-part~="pane-tabs"],
+[data-part~="message-box"] {
+    border-radius: var(--r-card);
+}
+
+/* Inverted active sidebar row: uses --accent-fill/--accent-ink so light and dark modes stay AA. */
+:is([data-part~="session-button"], [data-part~="bot-row"])[aria-current="page"] {
+    background: var(--accent-fill);
+    box-shadow: none;
+    --text: var(--accent-ink);
+    --body: var(--accent-ink);
+    --muted: color-mix(in oklab, var(--accent-ink) 88%, var(--accent-fill));
+    --faint: color-mix(in oklab, var(--accent-ink) 82%, var(--accent-fill));
+    --folder: var(--accent-ink);
+    --warn: var(--accent-ink);
+    --err: var(--accent-ink);
+    color: var(--accent-ink);
+}
+
+[data-part~="session-button"][aria-current="page"] [data-part~="session-mark"] {
+    color: var(--accent-ink);
+}
+
+/* Dashed dividers on pane and sheet heads. */
+[data-part~="topbar"],
+[data-part~="sidebar-head"],
+[data-part~="sheet-head"] {
+    border-bottom-style: dashed;
+}
+
+/* Quiet box-drawn prefix on section heads, without trailing dashes that crowd narrow panes. */
+[data-part~="bot-list-title"],
+[data-part~="session-list-title"] {
+    letter-spacing: 0.04em;
+}
+
+[data-part~="bot-list-title"]::before,
+[data-part~="session-list-title"]::before,
+[data-part~="session-group-name"]::before {
+    content: "── ";
+    color: var(--faint);
+}
+
+/* Prompts: full-width left-bar instead of a right bubble. */
+[data-part~="prompt"][data-from="me"] {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    margin-inline-start: 0;
+    padding-block: 2px 3px;
+    padding-inline: calc(14px * var(--space-x)) 0;
+    border: 0;
+    border-inline-start: 2px solid var(--accent);
+    border-radius: 0;
+    background: none;
+}
+
+@media (hover: hover) {
+    [data-part~="prompt"][data-from="me"]:hover {
+        background: var(--hover);
+    }
+}
+
+/* Status line as a framed terminal bar. */
+[data-part~="status-line"] {
+    justify-content: flex-start;
+    margin-top: 6px;
+    padding: 4px 10px;
+    background: var(--card-2);
+    border: 1px solid var(--hair);
+    color: var(--body);
+}
+
+@media (pointer: coarse) {
+    [data-part~="status-line"] {
+        padding-bottom: 0.6rem;
+    }
+}

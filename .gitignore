@@ -1,0 +1,27 @@
+node_modules
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+result
+result-*
+
+# Local-only folders (live data lives in ~/.nadi, outside the repo)
+/data/
+/.worktrees/
+/.scratch/
+/.cache/
+/.config/
+/.local/
+/.npm/
+
+# Local keys and credentials
+*.pem
+*.key
+auth.json
+.envrc
+.envrc.*
+
+# The owner's own notes about their setup: never committed, never published
+private/

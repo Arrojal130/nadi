@@ -1,0 +1,5 @@
+/*
+ * Terminal: subtle terminal cues over any palette. Tighter corners, mono metadata, a cursor bar on the active
+ * sidebar row, and │ status dividers.
+ */
+@import "wash.css";

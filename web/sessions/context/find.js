@@ -1,0 +1,270 @@
+// Find in session: messages, commands, and files, through the whole history.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { jumpToEntry, showHistory } from "../transcript/chat.js";
+import { foldedMatch } from "../transcript/format/fold-case.js";
+import { actions, closeSheet, isRow, loadEarlier, store } from "../stream/store.js";
+import {
+    composing,
+    html,
+    Icon,
+    Marked,
+    plainText,
+    Sheet,
+    Spinner,
+    writtenText,
+} from "../../shell/ui.js";
+
+/** How many entries a page of earlier history has (`app.history` on the server), and how many pages find reads. */
+const HISTORY_PAGE = 400;
+
+const FIND_PAGES = 25;
+const historyPosition = (entry) => (entry.kind === "coldResume" ? entry.before - 0.5 : entry.id);
+const byHistoryPosition = (a, b) => historyPosition(a) - historyPosition(b);
+
+/** What an entry says, to find text in: messages, Pi's calls' paths and commands, commands people ran, notes. */
+function searchText(entry) {
+    switch (entry.kind) {
+        case "user":
+            return writtenText(entry);
+        case "assistant":
+            return entry.blocks
+                .map((block) =>
+                    block.type === "text"
+                        ? plainText(block.text)
+                        : block.type === "toolCall"
+                          ? [block.args?.path, block.args?.command, block.args?.url]
+                                .filter(Boolean)
+                                .join(" ")
+                          : "",
+                )
+                .filter(Boolean)
+                .join("\n");
+        case "shell":
+        case "command":
+            return `${entry.command}\n${entry.output}`;
+        case "note":
+            return `${entry.name} ${entry.text}`;
+        case "compaction":
+            return entry.summary;
+        case "reset":
+            return entry.text ?? "";
+        default:
+            return "";
+    }
+}
+
+/** Who an entry is from, for a find result. */
+function speaker(entry) {
+    const { view, users, me } = store.state;
+
+    if (entry.kind === "assistant") {
+        return "Pi";
+    }
+
+    if (entry.kind === "shell" || entry.kind === "command" || entry.kind === "note") {
+        return entry.name;
+    }
+
+    if (entry.kind !== "user") {
+        return "Context";
+    }
+
+    const userId = view.authors?.[entry.id];
+
+    if (userId === me?.id) {
+        return "You";
+    }
+
+    return users.find((user) => user.id === userId)?.name ?? entry.from ?? "You";
+}
+
+function SearchStatus({ earlier, retry }) {
+    if (earlier.failed) {
+        return html`<p class="error small" role="alert">
+            Could not load all messages for search.
+            <button type="button" class="text-action" onClick=${retry}>Retry</button>
+        </p>`;
+    }
+
+    if (!earlier.done) {
+        return html`<p class="muted small"><${Spinner} /> Searching earlier history too…</p>`;
+    }
+
+    if (!earlier.all) {
+        return html`<p class="muted small">
+            The oldest history was not searched: only the newest ${earlier.entries.length} earlier entries.
+        </p>`;
+    }
+}
+
+/**
+ * Find in this session: every message it has, earlier history included, newest first. The browser's own find misses
+ * the messages the transcript has not drawn. Picking one scrolls the transcript to it.
+ */
+export function FindSheet({ initial }) {
+    const { view } = store.state;
+    const [query, setQuery] = useState(initial);
+    const [pick, setPick] = useState(0);
+    // History before a compaction or a new context, page by page, oldest first; `done` once all of it (or as much as
+    // is searched) is here.
+    const [earlier, setEarlier] = useState({ entries: [], done: false, all: true });
+    const [retry, refresh] = useState(0);
+    const box = useRef(null);
+
+    useEffect(() => box.current?.focus(), []);
+    useEffect(() => {
+        let live = true;
+
+        setEarlier({ entries: [], done: false, all: true });
+
+        (async () => {
+            // The rest of the active context first: a view brings only its newest entries.
+            await loadEarlier();
+            const { view: now } = store.state;
+            const first = now.order.length > 0 ? now.entries.get(now.order[0]) : undefined;
+
+            if (!live) {
+                return;
+            }
+
+            if (!["compaction", "reset", "coldResume"].includes(first?.kind)) {
+                return setEarlier({ entries: [], done: true, all: true });
+            }
+
+            let entries = [];
+            let before = first.before ?? first.id;
+
+            for (let page = 0; page < FIND_PAGES; page++) {
+                const batch = await actions.history(before);
+
+                if (!live) {
+                    return;
+                }
+
+                entries = [...batch, ...entries].sort(byHistoryPosition);
+                const last = batch.length < HISTORY_PAGE;
+
+                setEarlier({ entries, done: last, all: last });
+
+                if (last) {
+                    return;
+                }
+
+                // A cold divider can sort before an input with a lower stored ID.
+                before = Math.min(...batch.map(({ id }) => id));
+            }
+
+            setEarlier({ entries, done: true, all: false });
+        })().catch(() => live && setEarlier((current) => ({ ...current, failed: true })));
+
+        return () => {
+            live = false;
+        };
+    }, [retry]);
+
+    /**
+     * Jump to a result. One in earlier history first shows that history from a little before it, and the transcript
+     * from its first row on: earlier history shows above the rows of now only when they all show.
+     */
+    const jump = (entry) => {
+        const at = earlier.entries.findIndex((each) => each.id === entry.id);
+
+        if (at !== -1 && !document.getElementById(`entry-${entry.id}`)) {
+            showHistory({ view, set: (change) => store.set(change) }, earlier.entries, at);
+        }
+
+        requestAnimationFrame(() => jumpToEntry(entry.id));
+    };
+
+    const needle = query.trim().toLowerCase();
+    const results = [];
+
+    if (needle !== "") {
+        const entries = [
+            ...earlier.entries,
+            ...view.order.map((id) => view.entries.get(id)),
+        ].filter((entry) => entry && isRow(entry));
+
+        for (let index = entries.length - 1; index >= 0 && results.length < 100; index--) {
+            const text = searchText(entries[index]).replace(/\s+/g, " ");
+            // the place in the text as written, which lowercasing may have moved.
+            const found = foldedMatch(text, needle);
+
+            if (found === null) {
+                continue;
+            }
+
+            const [at, end] = found;
+            const start = Math.max(0, at - 50);
+            const snippet = `${start > 0 ? "…" : ""}${text.slice(start, end + 90)}`;
+            const from = at - start + (start > 0 ? 1 : 0);
+
+            results.push({
+                entry: entries[index],
+                snippet,
+                hits: Array.from({ length: end - at }, (_, offset) => from + offset),
+            });
+        }
+    }
+
+    const chosen = results[Math.min(pick, results.length - 1)];
+
+    const onKey = (event) => {
+        const move = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+
+        if (move !== undefined && results.length > 0) {
+            event.preventDefault();
+            setPick((Math.min(pick, results.length - 1) + move + results.length) % results.length);
+        } else if (event.key === "Enter" && !composing(event) && chosen) {
+            event.preventDefault();
+            jump(chosen.entry);
+        }
+    };
+
+    return html`<${Sheet} title="Find in session" onClose=${closeSheet}>
+        <label class="search find-search">
+            <${Icon} name="search" size=${16} />
+            <input
+                class="find-input"
+                ref=${box}
+                type="search"
+                aria-label="Find in session"
+                placeholder="Words in a message, a command, a file…"
+                value=${query}
+                onInput=${(event) => {
+                    setQuery(event.currentTarget.value);
+                    setPick(0);
+                }}
+                onKeyDown=${onKey}
+            />
+            ${
+                needle &&
+                html`<span class="find-count mono" role="status">
+                    ${results.length}
+                </span>`
+            }
+        </label>
+        ${
+            needle !== "" &&
+            results.length === 0 &&
+            earlier.done &&
+            html`<p class="muted">Nothing here says “${query.trim()}”.</p>`
+        }
+        <${SearchStatus} earlier=${earlier} retry=${() => refresh(retry + 1)} />
+        ${results.length === 100 && html`<p class="muted small">The newest 100 are listed.</p>`}
+        <div class="find-results">
+            ${results.map(
+                (result) => html`<button
+                    key=${result.entry.id}
+                    class=${`find-result ${result === chosen ? "on" : ""}`}
+                    onClick=${() => jump(result.entry)}
+                >
+                    <span class="find-who">${speaker(result.entry)}</span>
+                    <span class="find-snippet">
+                        <${Marked} text=${result.snippet} hits=${result.hits} />
+                    </span>
+                </button>`,
+            )}
+        </div>
+    <//>`;
+}

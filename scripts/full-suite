@@ -1,0 +1,43 @@
+#!/bin/bash
+# Nadi's full test suite for agents, run from the checkout being tested:
+#   ./scripts/full-suite [extra node --test options]
+# - One full suite at a time on this machine (flock). A second caller waits.
+# - run-tiered caps browser and Node workers separately by default. NADI_TEST_CONCURRENCY
+#   (legacy NOID_TEST_CONCURRENCY) overrides this with a single fixed-size pool.
+# - Low CPU and I/O priority, so the desktop stays usable.
+# - With no file arguments, run-tiered discovers all test/**/*.test.ts files.
+# - Refuses a TMPDIR inside the project: Chrome's socket path would be too long, and Chrome aborts.
+set -euo pipefail
+# Always take the legacy lock first: older worktrees only know that name.
+LEGACY_LOCK=/tmp/noid-full-suite.lock
+LOCK=/tmp/nadi-full-suite.lock
+NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+if [ "$NODE_MAJOR" != "26" ]; then
+    echo "full-suite: Node 26 is required (found v$(node -p 'process.versions.node')); check .nvmrc / PATH" >&2
+    exit 2
+fi
+[ -f package.json ] && [ -d test ] || { echo "full-suite: run it from a Nadi checkout" >&2; exit 2; }
+# Use the same checkout guard as the selector and isolated test fixtures, before taking the lock.
+node --input-type=module - <<'JS'
+import { checkTmpdir } from "./scripts/tmpdir-check.ts";
+
+try {
+    checkTmpdir(process.env.TMPDIR || undefined);
+} catch (error) {
+    console.error(`full-suite: ${error.message}`);
+    process.exitCode = 2;
+}
+JS
+if ! flock -n -o "$LEGACY_LOCK" flock -n -o "$LOCK" true; then
+    echo "full-suite: another full suite is running on this machine; waiting for it..." >&2
+fi
+# Each test file is a process that strips and compiles the whole server again: Node's compile cache halves that
+# (about 0.8 s to 0.45 s a file). It lives in /tmp, keyed by file contents, so worktrees can share it.
+export NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-/tmp/nadi-node-compile-cache}"
+# V8 reports less coverage for code that comes out of the compile cache (Node's module docs; here a full suite lost
+# hundreds of covered lines): a coverage run goes without it.
+case " $* " in
+    *" --experimental-test-coverage"*) export NODE_DISABLE_COMPILE_CACHE=1 ;;
+esac
+# -o: each lock is held by flock alone, so a test's leftover child can't keep either.
+exec flock -o "$LEGACY_LOCK" flock -o "$LOCK" nice -n 10 ionice -c3 node scripts/validation/run-tiered.mjs "$@"

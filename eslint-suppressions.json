@@ -1,0 +1,331 @@
+{
+  "src/server/app.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/server/browser/code-fields.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/extensions/antigravity.ts": {
+    "max-depth": {
+      "count": 2
+    },
+    "max-nested-callbacks": {
+      "count": 2
+    }
+  },
+  "src/server/extensions/browser.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/extensions/camofox/checkpoints.mjs": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/server/extensions/nadi-evals/runner.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/extensions/nadi-samskara.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/extensions/subagents.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/local-classifier.ts": {
+    "max-depth": {
+      "count": 10
+    }
+  },
+  "src/server/main.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/server/nadi/bots/bot-packs.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/server/nadi/bots/bot-workspaces.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/server/nadi/bots/coordination/group-activity.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/server/nadi/bots/coordination/groups.ts": {
+    "max-depth": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 3
+    }
+  },
+  "src/server/nadi/bots/recommend.ts": {
+    "max-depth": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/server/nadi/computer/computer.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/server/nadi/context/compaction.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/nadi/context/samskara-context.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/nadi/context/samskara-tools.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/server/nadi/external-history/engine.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/nadi/function-models/claude-cli.ts": {
+    "max-depth": {
+      "count": 2
+    }
+  },
+  "src/server/nadi/tools/approvals.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/server/nadi/tools/capability-request.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/server/nadi/tools/search-tools.ts": {
+    "max-depth": {
+      "count": 5
+    }
+  },
+  "src/server/nadi/tools/tool-policy.ts": {
+    "max-params": {
+      "count": 5
+    }
+  },
+  "src/server/sessions/lifecycle/linked-sessions.ts": {
+    "max-depth": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/server/sessions/lifecycle/titles.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/sessions/records/pi-sessions.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/server/sessions/runs/background.ts": {
+    "max-depth": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/server/sessions/runs/session-tools.ts": {
+    "max-depth": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/sessions/submissions/commands.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/server/storage/memory.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/storage/sqlite-purge.ts": {
+    "max-depth": {
+      "count": 2
+    }
+  },
+  "src/server/triggers/hooks.ts": {
+    "max-params": {
+      "count": 5
+    }
+  },
+  "src/server/triggers/routine-delivery.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/server/triggers/routines.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/server/triggers/schedules.ts": {
+    "max-params": {
+      "count": 4
+    }
+  },
+  "src/server/work/code/watches.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/server/work/files/managed-storage.ts": {
+    "max-depth": {
+      "count": 3
+    }
+  },
+  "src/server/work/files/workspace-file.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "test/e2e/sessions/subagents-ui.test.ts": {
+    "max-nested-callbacks": {
+      "count": 1
+    }
+  },
+  "test/server/access/public-fetch.test.ts": {
+    "max-nested-callbacks": {
+      "count": 1
+    }
+  },
+  "test/server/bots/coordination/nadi-delegations.test.ts": {
+    "max-nested-callbacks": {
+      "count": 2
+    }
+  },
+  "test/server/bots/coordination/nadi-groups.test.ts": {
+    "max-nested-callbacks": {
+      "count": 1
+    }
+  },
+  "test/server/bots/coordination/nadi-profile-sessions.test.ts": {
+    "max-nested-callbacks": {
+      "count": 1
+    }
+  },
+  "test/server/models/functions/classify.test.ts": {
+    "max-nested-callbacks": {
+      "count": 1
+    }
+  },
+  "test/server/runtime/app.test.ts": {
+    "max-nested-callbacks": {
+      "count": 2
+    }
+  },
+  "test/server/runtime/compression.test.ts": {
+    "max-nested-callbacks": {
+      "count": 3
+    }
+  },
+  "test/server/sessions/runs/running.test.ts": {
+    "max-nested-callbacks": {
+      "count": 2
+    }
+  },
+  "test/server/sessions/sessions-ux-server.test.ts": {
+    "max-nested-callbacks": {
+      "count": 2
+    }
+  },
+  "test/server/triggers/nadi-routines.test.ts": {
+    "max-nested-callbacks": {
+      "count": 2
+    }
+  },
+  "test/web/bots/faces.test.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "test/web/sessions/session-cache.test.ts": {
+    "max-nested-callbacks": {
+      "count": 2
+    }
+  },
+  "web/app.js": {
+    "max-nested-callbacks": {
+      "count": 1
+    }
+  },
+  "web/bots/settings/bot-move.js": {
+    "max-nested-callbacks": {
+      "count": 1
+    }
+  },
+  "web/faces/robot/fallback.js": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "web/faces/robot/mesh.js": {
+    "max-depth": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "web/faces/robot/renderer.js": {
+    "max-depth": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 2
+    }
+  },
+  "web/onboarding/onboarding.js": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "web/sessions/settings/pi-sessions.js": {
+    "max-nested-callbacks": {
+      "count": 1
+    }
+  },
+  "web/triggers/settings/background.js": {
+    "max-nested-callbacks": {
+      "count": 1
+    }
+  }
+}

@@ -1,0 +1,384 @@
+// Background: what the session's commands print as they run, one task at a time.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { agyViewer, isAgyTask, openAgyRun } from "../../extensions/agy-links.js";
+import { api, attempt, canSteer, closeSheet, notify, store } from "../../sessions/stream/store.js";
+import { html, Icon, Loader, Sheet, Spinner } from "../../shell/ui.js";
+
+/** How often the sheet asks again what the session's tasks are, and what the open one printed. */
+const LIST_EVERY_MS = 3000;
+const OUTPUT_EVERY_MS = 1000;
+/** How much of a task's output the sheet holds and asks for at most, in characters. */
+const CHARS = 20_000;
+/** How near the end of its log the sheet counts as following it, in pixels. */
+const AT_END = 24;
+
+const isLive = (task) => task?.status === "running" || task?.status === "starting";
+
+/** Visual tone for a finished background task tab: ok, warn, or err. */
+function taskTone(task) {
+    if (isLive(task)) {
+        return "";
+    }
+
+    if (task.status === "exited") {
+        return task.code === 0 ? "ok" : "err";
+    }
+
+    if (task.status === "stopped") {
+        return "warn";
+    }
+
+    return "err";
+}
+
+/** How long a task ran, in words: while it runs, so far. */
+function took(task) {
+    const seconds = Math.max(0, Math.round(((task.endedAt ?? Date.now()) - task.startedAt) / 1000));
+
+    return seconds < 60
+        ? `${seconds}s`
+        : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+}
+
+const stamp = (at) => new Date(at).toLocaleString();
+
+function StopJob({ onClick }) {
+    return html`<button class="button small danger" onClick=${onClick}>
+        <${Icon} name="stop" size=${13} /> Stop
+    </button>`;
+}
+
+function JobAttempt({ item }) {
+    const observed = item.processObservedAt;
+    const process =
+        item.processFreshness === "unknown" || typeof item.processAlive !== "boolean"
+            ? "Process state unknown"
+            : `Last saw process ${item.processAlive ? "alive" : "absent"} at ${stamp(observed)}${item.processFreshness === "stale" ? " (stale observation)" : ""}`;
+    const output =
+        item.lastOutputAt == null
+            ? "No output observed"
+            : `Output last seen at ${stamp(item.lastOutputAt)}`;
+    const labels = {
+        timeout: "Timed out",
+        failure: "Failed",
+        lost: "Lost",
+        stopped: "Stopped",
+        exited: "Command exited",
+    };
+    const state =
+        labels[item.outcome] ?? (item.status === "starting" ? "Starting" : "No recorded end");
+
+    return html`<li>
+        <strong>${state}${item.code == null ? "" : ` · exit ${item.code}`}</strong>
+        <div>${item.worker === "self" ? "This session" : item.worker} · Job <code>${item.jobId}</code></div>
+        <div>Attempt ${item.attempt}: <code>${item.attemptId}</code>${item.resumedFrom ? ` (resumed from ${item.resumedFrom})` : ""}</div>
+        <div class="small muted">${process} · ${output}</div>
+        ${item.endedAt != null && html`<div class="small muted">End recorded at ${stamp(item.endedAt)}</div>`}
+    </li>`;
+}
+
+function JobStatus({ conversationId }) {
+    const [open, setOpen] = useState(false);
+    const [page, setPage] = useState(null);
+    const [error, setError] = useState("");
+
+    useEffect(() => {
+        if (!open) {
+            return undefined;
+        }
+
+        let active = true;
+        let timer;
+
+        const load = async () => {
+            try {
+                const data = await api(`c/${conversationId}/background/jobs`);
+
+                if (active) {
+                    setPage(data);
+                    setError("");
+                }
+            } catch (failure) {
+                if (active) {
+                    setPage(null);
+                    setError(failure.message);
+                }
+            } finally {
+                if (active) {
+                    timer = setTimeout(load, LIST_EVERY_MS);
+                }
+            }
+        };
+
+        setPage(null);
+        setError("");
+        load();
+
+        return () => {
+            active = false;
+            clearTimeout(timer);
+        };
+    }, [conversationId, open]);
+
+    const rows = (items, empty) =>
+        items.length === 0
+            ? html`<p class="muted small">${empty}</p>`
+            : html`<ul>${items.map(
+                  (item) => html`<${JobAttempt}
+                      key=${`${item.worker}:${item.attemptId}`}
+                      item=${item}
+                  />`,
+              )}</ul>`;
+
+    return html`<details class="job-status" onToggle=${(event) => setOpen(event.currentTarget.open)}>
+        <summary>Job status and recent outcomes</summary>
+        ${open && error && html`<p role="alert">${error}</p>`}
+        ${open && !error && !page && html`<${Loader} label="Looking" />`}
+        ${
+            open &&
+            page &&
+            html`<div>
+                <h3>Recent timeouts, failures, stops and losses</h3>
+                ${rows(page.failures, "None recorded on this page.")}
+                <h3>Current attempts</h3>
+                ${rows(page.current, "No current attempts on this page.")}
+                ${page.truncated && html`<p class="muted small">Showing a limited set of recent records.</p>`}
+            </div>`
+        }
+    </details>`;
+}
+
+/** One command and what it prints, or a row to pick one of the session's commands. */
+export function BackgroundSheet({ task: opened }) {
+    const { view } = store.state;
+    const conversationId = view.conversation?.id;
+    const steer = canSteer();
+    const [tasks, setTasks] = useState(null);
+    const [selected, setSelected] = useState(opened ?? null);
+    const [received, setLog] = useState(null);
+    const log = received?.attempt === selected ? received : { text: "", skipped: 0, item: null };
+    const [follow, setFollow] = useState(true);
+    const box = useRef(null);
+    const row = useRef(null);
+    const from = useRef(undefined);
+
+    useEffect(() => {
+        let open = true;
+        const load = () =>
+            api(`c/${conversationId}/background`).then(
+                (data) => {
+                    if (!open) {
+                        return;
+                    }
+
+                    setTasks(data.tasks);
+                    setSelected((now) =>
+                        now !== null && data.tasks.some((task) => task.id === now)
+                            ? now
+                            : (data.tasks[0]?.id ?? null),
+                    );
+                },
+                (error) => open && notify("error", error.message),
+            );
+
+        load();
+        const timer = setInterval(load, LIST_EVERY_MS);
+
+        return () => {
+            open = false;
+            clearInterval(timer);
+        };
+    }, [conversationId]);
+
+    // What the open task printed: what came since the last look, while it runs; once it ends, its end.
+    useEffect(() => {
+        if (selected === null) {
+            return undefined;
+        }
+
+        let open = true;
+        let ended = false;
+        // One look at a time: a look still on its way has not moved `from` yet, so another would get the same part.
+        let looking = false;
+
+        from.current = undefined;
+        setLog(null);
+
+        const load = () => {
+            if (ended || looking) {
+                return;
+            }
+
+            const since = from.current === undefined ? "" : `&from=${from.current}`;
+
+            looking = true;
+            api(`c/${conversationId}/background/${selected}/output?chars=${CHARS}${since}`)
+                .finally(() => {
+                    looking = false;
+                })
+                .then(
+                    (data) => {
+                        if (!open) {
+                            return;
+                        }
+
+                        ended = !isLive(data.item);
+                        from.current = data.to;
+                        setLog((was) => ({
+                            attempt: selected,
+                            text: ((was?.attempt === selected ? was.text : "") + data.text).slice(
+                                -CHARS,
+                            ),
+                            skipped: (was?.attempt === selected ? was.skipped : 0) + data.skipped,
+                            item: data.item,
+                        }));
+                    },
+                    (error) => open && notify("error", error.message),
+                );
+        };
+
+        load();
+        const timer = setInterval(load, OUTPUT_EVERY_MS);
+
+        return () => {
+            open = false;
+            clearInterval(timer);
+        };
+    }, [conversationId, selected]);
+
+    // The task the sheet shows is in sight, in a row of chips that scrolls when it is long.
+    useEffect(() => {
+        const strip = row.current;
+        const chip = strip?.querySelector('[aria-selected="true"]');
+
+        if (strip === null || strip === undefined || chip === null || chip === undefined) {
+            return;
+        }
+
+        const stripAt = strip.getBoundingClientRect();
+        const chipAt = chip.getBoundingClientRect();
+
+        if (chipAt.right > stripAt.right) {
+            strip.scrollLeft += chipAt.right - stripAt.right;
+        } else if (chipAt.left < stripAt.left) {
+            strip.scrollLeft -= stripAt.left - chipAt.left;
+        }
+    }, [selected]);
+
+    // Its end stays in view while the sheet follows it.
+    useEffect(() => {
+        if (follow && box.current !== null) {
+            box.current.scrollTop = box.current.scrollHeight;
+        }
+    }, [log.text, follow]);
+
+    const task = tasks?.find((each) => each.id === selected) ?? null;
+    const live = isLive(log.item ?? task ?? {});
+
+    const onScroll = (event) => {
+        const node = event.currentTarget;
+
+        setFollow(node.scrollHeight - node.scrollTop - node.clientHeight < AT_END);
+    };
+
+    const stop = () =>
+        attempt(async () => {
+            await api(`c/${conversationId}/background/${task.taskId}/stop`, {});
+        });
+
+    return html`<${Sheet}
+        title="Background"
+        wide=${true}
+        onClose=${closeSheet}
+        actions=${live && steer ? html`<${StopJob} onClick=${stop} />` : null}
+    >
+        <${JobStatus} conversationId=${conversationId} />
+        ${tasks === null && html`<${Loader} label="Looking" />`}
+        ${
+            tasks?.length === 0 &&
+            html`<p class="muted">
+                No command has run in the background in this session. Pi starts one with its background tool.
+            </p>`
+        }
+        ${
+            (tasks?.length ?? 0) > 0 &&
+            html`<div class="background-tasks" role="tablist" aria-label="Background commands" ref=${row}>
+                ${tasks.map((each) => {
+                    const tone = taskTone(each);
+                    const exitLabel = isLive(each)
+                        ? ""
+                        : each.status === "exited" && each.code !== null
+                          ? `exit ${each.code}`
+                          : each.status;
+
+                    return html`<button
+                        type="button"
+                        role="tab"
+                        key=${each.id}
+                        class=${`background-task ${each.id === selected ? "on" : ""} ${tone}`}
+                        aria-selected=${each.id === selected}
+                        title=${`${each.command} — ${each.outcome}`}
+                        onClick=${() => setSelected(each.id)}
+                    >
+                        ${
+                            isLive(each)
+                                ? html`<${Spinner} hidden=${true} />`
+                                : html`<span class=${`mark ${tone}`} aria-hidden="true"></span>`
+                        }
+                        <span class="mono">${each.id}</span>
+                        <span class="what">${each.command}</span>
+                        ${exitLabel && html`<span class=${`background-code ${tone}`}>${exitLabel}</span>`}
+                    </button>`;
+                })}
+            </div>`
+        }
+        ${
+            task !== null &&
+            html`<div class="background-view">
+                <div class="background-head">
+                    <${Icon} name="terminal" size=${14} />
+                    <span class="mono grow">${task.command}</span>
+                </div>
+                ${
+                    isAgyTask(task) &&
+                    agyViewer() &&
+                    html`<div class="background-agy">
+                        <button
+                            class="button small"
+                            type="button"
+                            data-part="open-agy-run"
+                            onClick=${() =>
+                                openAgyRun(conversationId, task.id, live ? undefined : "report")}
+                        >
+                            <${Icon} name="terminal" size=${14} />
+                            Open Antigravity run
+                        </button>
+                    </div>`
+                }
+                <div class="muted small background-said">
+                    ${log.item?.outcome ?? task.outcome} · ${took(log.item ?? task)}
+                    ${live ? "" : " · it ends here"}
+                </div>
+                <div class="background-log" ref=${box} onScroll=${onScroll} tabindex="0">
+                    ${
+                        log.text === ""
+                            ? html`<p class="muted small">It printed nothing yet.</p>`
+                            : html`<pre>${log.text}</pre>`
+                    }
+                </div>
+                ${
+                    log.skipped > 0 &&
+                    html`<p class="muted small">
+                        ${`${log.skipped} bytes before this not shown: the log grew past what the sheet keeps, or its oldest part went.`}
+                    </p>`
+                }
+                ${
+                    !follow &&
+                    html`<button class="link small background-end" onClick=${() => setFollow(true)}>
+                        Jump to the end
+                    </button>`
+                }
+            </div>`
+        }
+    <//>`;
+}

@@ -1,0 +1,24 @@
+# Install as a user unit with install.sh (it copies this file and enables it). See README.md.
+# Listens on 127.0.0.1:8786 only. Set TRANSCRIBE_BACKEND=cpu below if the Vulkan driver misbehaves.
+[Unit]
+Description=local-stt (OpenAI-compatible speech to text, transcribe.cpp)
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+[Service]
+Type=exec
+Environment=PATH=/usr/bin:/bin
+Environment=TRANSCRIBE_LIBRARY=%h/.local/share/local-stt/lib/libtranscribe.so
+Environment=TRANSCRIBE_BACKEND=auto
+Environment=LOCAL_STT_MODELS=%h/.local/share/local-stt/models
+EnvironmentFile=-%h/.config/local-stt/service.env
+WorkingDirectory=%h/.local/share/local-stt
+ExecStart=%h/.local/share/local-stt/venv/bin/python -I %h/.local/share/local-stt/server.py
+Restart=on-failure
+RestartSec=5s
+KillMode=mixed
+TimeoutStopSec=20s
+UMask=0077
+
+[Install]
+WantedBy=default.target

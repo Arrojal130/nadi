@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<job>
+    <script language="JScript"><![CDATA[
+        // WScript is a GUI executable. Run hides the console and waits, so the task tracks the launcher.
+        var shell = new ActiveXObject("WScript.Shell");
+        var hex = WScript.Arguments.Item(0);
+        var command = "";
+
+        for (var i = 0; i < hex.length; i += 4) {
+            command += String.fromCharCode(parseInt(hex.substr(i, 4), 16));
+        }
+
+        WScript.Quit(shell.Run(command, 0, true));
+    ]]></script>
+</job>

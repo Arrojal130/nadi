@@ -1,0 +1,352 @@
+# host
+
+The host is the first argument of a module's default export. A module uses it to read from Nadi and to report to it. To add to the app, a module uses [`web`](web.md), the second argument.
+
+The host does not change when a module reloads. It changes only when the server restarts. Thus a module that uses a member newer than the running server must check that the member is there. [Using the host](../session/host.md) tells you how.
+
+The types are `Host` and the types that it uses, in [types/nadi.d.ts](../../../types/nadi.d.ts). [Types for your editor](types.md) tells you how to import them.
+
+## Running version
+
+### `nadiVersion`
+
+```ts
+readonly nadiVersion: string;
+```
+
+Since 0.16.0 · Stable
+
+The running server's package version, including a pre-release suffix when present. It is read at server startup, not from files that an update replaced later. It is not the extension API level (`web.api`). Check that this member exists on older servers. A version-monitor extension can compare this value with a release obtained by its own server code, then show a notice; this member does not fetch updates or restart the server.
+
+## Folders
+
+### `dataDir`
+
+```ts
+readonly dataDir: string;
+```
+
+Since 0.1.0 · Stable
+
+Nadi's selected data folder. Fresh installs default to `~/.nadi`; see [configuration](../../../DEPENDENCIES.md#configuration) for launcher and direct-server overrides. The drop-in folder is `extensions/` in it.
+
+### `agentDir`
+
+```ts
+readonly agentDir: string;
+```
+
+Since 0.1.0 · Stable
+
+Pi's own folder, usually `~/.pi/agent`. Pi keeps its sign-ins, models, settings, skills, and prompt templates there.
+
+## Skills
+
+### `skillPaths`
+
+```ts
+skillPaths(): string[];
+```
+
+Since 0.1.0 · Stable
+
+The extra skill folders that Pi's settings give.
+
+### `skills`
+
+```ts
+skills(cwd: string): Skill[];
+```
+
+Since 0.12.0 · Stable
+
+Pi's skills for a session that works in the folder `cwd`. The list has the skills from all the places where Pi looks.
+
+## Models
+
+### `resolveModel`
+
+```ts
+resolveModel(spec: string): ModelRef;
+```
+
+Since 0.1.0 · Stable
+
+Finds a model from `provider/modelId`, or from a model id alone. The model must be signed in, and its sign-in must work. When there is no such model, it throws an error. The error names no other models: the choice of model is the person's.
+
+### `modelInfo`
+
+```ts
+modelInfo(spec: string): {
+    model: ModelRef;
+    name: string;
+    thinkingLevels: ModelThinkingLevel[];
+} | undefined;
+```
+
+Since 0.16.0 · Stable
+
+Local metadata for one exact `provider/modelId`, including a known model without configured auth. A bare id or unknown pair returns `undefined`. It does not contact a provider, report sign-in details, or list models. Use it to describe the source model or a model already chosen by the owner. It does not authorize its use; starts still check the current model policy and availability.
+
+### `subagentModels`
+
+```ts
+subagentModels(): readonly string[];
+```
+
+Since 0.13.1 · Stable
+
+The models that the owner lets subagents use, as `provider/modelId`. A subagent can always use the model of its own session. The list is empty by default. The owner sets it in Settings → Providers → Models for subagents.
+
+### `modelProblem`
+
+```ts
+modelProblem(ref: ModelRef, fresh?: boolean): Promise<string | undefined>;
+```
+
+Since 0.13.1 · Stable
+
+Why Pi cannot use a model now, in words that Pi can tell a person. For example, Nadi does not know the model, its provider is not signed in, or its sign-in expired. It is `undefined` when Pi can use the model. With `fresh: true`, it asks the provider about the sign-in again first.
+
+### `thinkingLevels`
+
+```ts
+readonly thinkingLevels: readonly ModelThinkingLevel[];
+```
+
+Since 0.14.0 · Stable
+
+The thinking levels, lowest first. They have the names that models and sessions use.
+
+## People and limits
+
+### `requesterOf`
+
+```ts
+requesterOf(conversationId: ConversationId): string | undefined;
+```
+
+Since 0.3.0 · Stable
+
+The id of the person that Pi works for in a session now. This is the person whose message started Pi's current work.
+
+### `heldBack`
+
+```ts
+heldBack(conversationId: ConversationId): string | undefined;
+```
+
+Since 0.12.0 · Stable
+
+Why Pi cannot start work in a session now when nobody asked for it, for example to read a subagent's report. The reason is a spend limit: the session's limit, or the limit of the person who pays there. It is `undefined` when Pi can start.
+
+### `onLimitsChanged`
+
+```ts
+onLimitsChanged(listener: () => void): () => void;
+```
+
+Since 0.12.0 · Stable
+
+Calls `listener` each time the owner changes a spend limit. It returns a function: call it to stop.
+
+## Notices and text
+
+### `notice`
+
+```ts
+notice(level: NoticeLevel, message: string, conversationId?: ConversationId): void;
+```
+
+Since 0.1.0 · Stable
+
+Reports something to the server's log and to the app. `level` is `"info"`, `"warning"`, or `"error"`. With `conversationId`, only the tabs of that session show the notice. Pi Pocket 0.13.1 added `conversationId`.
+
+### `text`
+
+```ts
+readonly text: SafeText;
+```
+
+Since 0.14.0 · Stable
+
+Makes text from other places safe for Pi to read: from a web page, an issue, or a file that a person did not write. In the same place, tell Pi that the text is data.
+
+#### `text.quoted`
+
+```ts
+quoted(text: string, max?: number): string;
+```
+
+Since 0.14.0 · Stable
+
+Gives the text as one line in quotes that the text cannot close. It removes invisible characters and tags, and it cuts the line to `max` characters. [Limits](limits.md#host) gives the default `max`.
+
+#### `text.defang`
+
+```ts
+defang(text: string): string;
+```
+
+Since 0.14.0 · Stable
+
+Keeps the lines of the text, but leaves no closing tag in it. Use it for text that you put between tags of your own.
+
+## Public web pages
+
+### `fetchPublic`
+
+```ts
+fetchPublic(url: string | URL, init?: PublicFetchInit): Promise<Response>;
+```
+
+Since 0.20.0 · Experimental
+
+Fetches an address that came from outside (from Pi, a page, or a person) as `fetch` does, but filters non-public ranges and this machine's interface addresses. Use it for each address that the module did not write itself: a tool that reads a page that Pi names, a crawl, or a link from a search result.
+
+- It takes only `http` and `https` addresses, with no user or password in them.
+- It refuses an IP address that is not public: loopback, private, link-local, shared (`100.64.0.0/10`), multicast, and the ranges set apart for documentation and later use. In IPv6, only global unicast addresses (`2000::/3`) are public, less the ranges set apart in it. An IPv4-mapped IPv6 address is checked as its IPv4 address.
+- It also refuses every IPv4 and IPv6 address on this machine's network interfaces, including public ones. It reads the interface list fresh for each address check. Equivalent IPv6 spellings and IPv4-mapped addresses receive the same check.
+- It resolves a name when it connects, and refuses the name when any of its addresses is in a non-public range or on a local interface. The connection goes only to an address that it checked. So a name that resolves to a public address first and to a private one later (DNS rebinding) cannot reach the private one.
+- It checks each redirect the same way. A 303, and a `POST` that a 301 or 302 sends on, become a `GET`. A redirect to another origin drops the `Authorization`, `Cookie`, and `Proxy-Authorization` headers.
+- It stops at a size, a time, and a number of redirects ([limits](limits.md#host)). Give `init` other values.
+- It uses its own connections, not the HTTP proxy in Pi's settings: a proxy resolves names itself, out of the check's reach. Behind a proxy that is the only way out, it cannot connect.
+
+The filter does not inspect routes. It cannot detect a public address that routes back into the network through NAT reflection or internally routed public ranges. Network controls must restrict those paths when needed.
+
+A refusal throws an `Error` with a `code`:
+
+- `"NADI_NOT_PUBLIC"`: the URL is not allowed, or a literal, DNS answer, or redirect address is in a non-public range or on a local interface.
+- `"NADI_TOO_LARGE"`: the body is larger than `maxBytes`. An uncompressed response whose `Content-Length` is larger is refused at once. Otherwise the error comes when you read the body, as it is decoded.
+- `"NADI_REDIRECTS"`: more redirects than `maxRedirects`, or a redirect with `redirect: "error"`.
+
+Extensions that compare refusal codes must update those comparisons when upgrading. Other failures, such as a name that does not resolve, reject as `fetch` does. The response's `url` is the address of the last redirect, and `redirected` says whether it followed one.
+
+The text of a page is text from outside: give it to Pi through [`text`](#text) ([Text from other places](../session/host.md#text-from-other-places)). [examples/read-page.ts](../../examples/read-page.ts) is a tool that uses both.
+
+#### `PublicFetchInit`
+
+```ts
+interface PublicFetchInit {
+    method?: string;
+    headers?: Record<string, string> | [string, string][] | Headers;
+    body?: string | Uint8Array;
+    signal?: AbortSignal;
+    redirect?: "follow" | "manual" | "error";
+    maxRedirects?: number;
+    maxBytes?: number;
+    timeoutMs?: number;
+}
+```
+
+Since 0.20.0 · Experimental
+
+What `fetchPublic` takes besides the address.
+
+- `method`, `headers`, and `signal`: as for `fetch`. `method` is `GET` by default.
+- `body`: a string or bytes, which a 307 or 308 redirect sends again.
+- `redirect`: `"follow"` (the default) follows redirects and checks each address. `"manual"` gives the redirect response. `"error"` throws on a redirect.
+- `maxRedirects`: the redirects to follow at most.
+- `maxBytes`: the size of the body at most, after it is decoded.
+- `timeoutMs`: the time for the whole request at most, the body included.
+
+## Linked sessions
+
+### `linkedSessions`
+
+```ts
+readonly linkedSessions: LinkedSessions;
+```
+
+Since 0.14.0 · Experimental
+
+Lets a tool start sessions from the session that it runs in, and send messages between them, as Agent Teams does. A linked session is an ordinary session. [Starting and messaging sessions](../session/linked-sessions.md) tells you how they work, what they cannot do, and how to call them.
+
+Each call acts as the person that Pi works for in `source`, and that person's checks apply. Give each call a `key` that stays the same when the call runs again, such as `${api.taskId}:${api.callId}`. A second call with the same `key` does nothing again: it returns what the first call returned.
+
+#### `linkedSessions.start`
+
+```ts
+start(
+    source: ConversationId,
+    request: {
+        title?: string;
+        message: string;
+        model?: string;
+        thinking?: string;
+        speed?: "normal" | "fast";
+    },
+    key: string,
+): Promise<{ session: ConversationId; address: string }>;
+```
+
+Since 0.14.0 · Experimental
+
+Makes a session linked to `source` and sends it `message` as its first message. It returns the new session's id, and the address that `source` uses for it.
+
+- The new session works in the folder of `source`. It gets a copy of the agent settings of `source`, except a bot's own extensions (the session tools, bot mail, the overseer, and the desktop), which stay with the bot, but not its history.
+- Without `title`, the title is the first line of `message`.
+- `model` is `provider/modelId`. It must be the model of `source`, or a model that the owner lets subagents use. Without it, the session uses the model of `source`.
+- `thinking` can be any level, also one above the level of `source`. Without it, the session uses the level of `source`. Nadi lowers it to the highest level that the model has, or uses the lowest level of the model when it has none that low.
+- `speed` can be `normal` or `fast`. Leave it out to copy the source's requested speed when the session starts. A non-owner cannot request Fast from a Normal source. An unsupported model uses Normal without changing the model or thinking level.
+- When Pi cannot use the model now, `start` makes nothing and throws an error.
+
+#### `linkedSessions.send`
+
+```ts
+send(
+    source: ConversationId,
+    request: { to: string; message: string; steer?: boolean },
+    key: string,
+): Promise<{ answers: boolean }>;
+```
+
+Since 0.14.0 · Experimental
+
+Sends `message` to the linked session at the address `to`. The session gets it at its next pause (since 0.28.0; before, only with `steer: true`). With `steer: false`, it waits for the session's run to end. `send` returns when the session takes the message, not when it answers, with `{ answers }` (since 0.28.0): whether the session's final answer comes back to the source by itself, which it does only when the source started it.
+
+The session that gets the message reads it between tags. Words before it say that the agent of another session wrote it, and that it is a request, not a person's order. They also give the address to write to, and say that its final answer goes back by itself when its run ends ([linked-sessions.md](../session/linked-sessions.md#a-sessions-final-answer-comes-back-by-itself)).
+
+#### `linkedSessions.list`
+
+```ts
+list(source: ConversationId): Promise<LinkedSession[]>;
+```
+
+Since 0.14.0 · Experimental
+
+The sessions linked to `source`, at any distance, that the person Pi works for can see. Each has an address of the `source` session's own, so no session id goes into its transcript.
+
+#### `LinkedSession`
+
+```ts
+interface LinkedSession {
+    address: string;
+    title?: string;
+    cwd?: string;
+    busy?: boolean;
+    archived?: boolean;
+}
+```
+
+Since 0.14.0 · Experimental
+
+A linked session, as `list` gives it.
+
+- `address`: the address that the asking session uses for it. It is never the session's id.
+- `title`, `cwd` (its folder), `busy` (Pi works in it now), and `archived`: these are there only when all the people who see the asking session see this session too.
+
+## Internal members
+
+The host has more members, for Nadi's built-in modules only. They are not in the types file, and they can change in any release without notice. Do not use them in a drop-in. [API stability](../policies/api-stability.md) tells you what this means.
+
+- `approvals`: tool calls that wait for a person to allow them.
+- `guard`: Lancet Guard.
+- `schedules`: scheduled messages, for the schedule tool.
+- `goals`: Done when, for the goals module.
+- `browsers`: the built-in browser, for the browser tool.
+- `memory`: the lessons that Pi keeps across sessions, for the memory tool.
+- `watches`: the pull request watches of sessions, for the `watch_pr` tool.
+- `repoWatches`: the task of repository watches, for the triggers module.
+- `sessionTools`: what Nadi's session tools do, which every bot has.
+- `gallery`: the extension gallery, for its own routes.

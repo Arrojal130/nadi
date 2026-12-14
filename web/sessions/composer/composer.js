@@ -1,0 +1,2064 @@
+// The message box: send, steer or queue while busy, attach files, mention files with @, run commands with !, recall
+// what was sent before (↑, Ctrl+R), fold long pastes, pick the model, stop.
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Avatar } from "../../bots/avatar.js";
+import { chatUnread, TypingLine } from "../transcript/chat.js";
+import { loadTemplates, parseCommand, parseTemplate, suggestCommands } from "./commands.js";
+import { loadFiles, mentionAt, mentionText, suggestMention } from "../../files/files.js";
+import { remember, searchHistory, sentHistory } from "../transcript/history.js";
+import {
+    actions,
+    attempt,
+    canSteer,
+    collab,
+    drafts,
+    navigateUp,
+    notify,
+    openSheet,
+    store,
+    storeJSON,
+    storedJSON,
+    takeProfileHandoff,
+    typing,
+    uid,
+    sessionBot,
+} from "../stream/store.js";
+import { ModelChip } from "../../models/model-picker.js";
+import { useConversation } from "../stream/conversation-view.js";
+import { useDock } from "../../browser/dock.js";
+import { TrustBar } from "../../access/trust.js";
+import { InstallHint } from "./install-hint.js";
+import { dismissOmMoveErrors } from "../../onboarding/state.js";
+import { OnboardingReminder } from "../../onboarding/reminder.js";
+import { prefs, setPrefs } from "../../appearance/theme.js";
+import { DictationControls, join, useDictation, VoiceStrip } from "./voice.js";
+import {
+    dropRequest,
+    forgetPreviews,
+    remainingDraft,
+    requestFor,
+    StagedFiles,
+    stageFiles,
+} from "./composer-controller.js";
+import {
+    APPLE,
+    composing,
+    contextLevel,
+    formatBytes,
+    formatTokens,
+    html,
+    Icon,
+    Marked,
+    Spinner,
+} from "../../shell/ui.js";
+
+/**
+ * The explicit route to the parent on every layout, outside the dock and the scrolling conversation. Up, not forward:
+ * back from the parent does not open the subagent again.
+ */
+function ParentSessionButton() {
+    const parent = store.state.view.conversation?.parent;
+
+    if (!parent) {
+        return null;
+    }
+
+    return html`<button
+        class="parent-session"
+        aria-label=${`Back to main session: ${parent.title}`}
+        title=${`Return to ${parent.title}`}
+        onClick=${() => navigateUp(parent.id)}
+    >
+        <${Icon} name="back" size=${16} />
+        <span>Back to main session</span>
+        <span class="parent-session-title">${parent.title}</span>
+    </button>`;
+}
+
+const coarse = matchMedia("(pointer: coarse)").matches;
+/**
+ * A session opened by an Alt shortcut on an Apple keyboard, whose message box leaves the focus where it is: Option types
+ * characters in a box, where the app's Alt shortcuts do nothing, so the next Alt+1…9 would type ™ there instead.
+ */
+let openedByAlt = null;
+
+export const openingByAlt = (id) => (openedByAlt = APPLE ? id : null);
+/** The newest "Send to Pi" text already put into a message box (see `insertIntoComposer`). */
+let insertedUpTo = 0;
+
+/** Pasted text this long goes into the box as a placeholder; the message goes out with the text in its place. */
+const PASTE_LINES = 20;
+const PASTE_CHARS = 2000;
+const PASTED = /\[Pasted text #(\d+)[^\]\n]*\]/g;
+/** Sent messages longer than this are not kept for ↑: a long paste would crowd out the rest. */
+const REMEMBER_CHARS = 20_000;
+/** An @mention of a file (with a dot or a slash, unlike a person's name), for the Send files chip. */
+const MENTIONS_FILE = /(?:^|[\s([{])@(?:"[^"\n]+"|[^\s"]*[./][^\s"]*)/;
+
+const pasteKey = (id) => `pocket.pastes.${id ?? "home"}`;
+
+/**
+ * Each conversation's message on its way: the box as it went. Kept here, not in the box, which is made anew for each
+ * session: back on one whose message is still going, Send waits for it, and the words that went leave that session's
+ * draft, never another's (pi-pocket f5d693ee).
+ */
+const onTheWay = new Map();
+/** Each conversation's files in its box: one switched away from keeps them, and an upload ends in its own (rakazo c13a8ea50). */
+const unsent = new Map();
+/** The boxes shown, told when a conversation's send or files change. */
+const boxListeners = new Set();
+
+const changed = (id) => {
+    for (const listener of boxListeners) {
+        listener(id);
+    }
+};
+
+function changeFiles(id, change) {
+    const next = change(unsent.get(id) ?? []);
+
+    if (next.length === 0) {
+        unsent.delete(id);
+    } else {
+        unsent.set(id, next);
+    }
+
+    changed(id);
+}
+
+/**
+ * The end of conversation `id`'s send of the box as it was (`was`). Gone, its words leave the draft: words typed on
+ * since stay without them (an insert meanwhile trims the sent words' end spaces, pi-pocket 6043bfd0). A draft
+ * changed otherwise stays as it is.
+ */
+function endSend(id, was, went) {
+    onTheWay.delete(id);
+
+    if (went) {
+        if (id === store.state.onboarding.omSessionId) {
+            dismissOmMoveErrors();
+        }
+
+        dropRequest(id);
+        const now = drafts.get(id);
+        const left = remainingDraft(now, was);
+
+        if (left !== now) {
+            drafts.set(id, left);
+        }
+
+        if (now === was) {
+            savePastes(id, {});
+        }
+    }
+
+    changed(id);
+}
+
+/**
+ * Run `run`, the send of a message, slash command, or `!` command of conversation `id`: Send waits for it, also when
+ * that conversation's box changes meanwhile (an upload ending) or is shown again after a switch. Once it went, its
+ * words leave the draft (`endSend`), in whichever box shows that conversation now: one shown after a switch would keep
+ * them, and Enter would send them again. One that failed stays in the box.
+ */
+async function runAsSend(id, was, run) {
+    onTheWay.set(id, was);
+    changed(id);
+    let result;
+
+    try {
+        result = await run();
+
+        return result;
+    } finally {
+        endSend(id, was, Boolean(result));
+    }
+}
+
+/** Each conversation's pastes by number, kept with its draft so a reload keeps them. */
+const loadPastes = (id) => storedJSON(pasteKey(id)) ?? {};
+
+function savePastes(id, pastes) {
+    if (!storeJSON(pasteKey(id), Object.keys(pastes).length === 0 ? null : pastes)) {
+        notify("warning", "This browser has no room to keep the paste after a reload.");
+    }
+}
+
+/** The message with each paste's placeholder replaced by what was pasted. */
+const expandPastes = (text, pastes) => text.replace(PASTED, (whole, n) => pastes[n] ?? whole);
+
+/**
+ * The subagents a waiting message carries reports from (`extensions/subagents.ts`), as the server reads them from its
+ * whole text: the queue gets only the start. Null for any other message, such as a person's, which has who sent it.
+ */
+const queuedReports = (item) => item.reports ?? null;
+
+/** What kind of message waits for Pi: a steer, one queued for after its answer, a note, or subagents' reports. */
+function queuedMode(item) {
+    const names = queuedReports(item);
+
+    if (names) {
+        return names.length === 1 ? "Report" : "Reports";
+    }
+
+    return item.mode === "steer" ? "Steer" : item.mode === "followUp" ? "Queue" : "Note";
+}
+
+/** Who sent a message, as the server writes it at the start when several people use Pi (`FROM_PREFIX`). */
+const FROM = /^\[from: [^\]\n]{1,60}\] /;
+
+/** What a waiting message says (its row names who sent it); subagents' reports say whose, as their text is long. */
+function queuedText(item) {
+    const names = queuedReports(item);
+
+    if (!names) {
+        return (item.text ?? "").replace(FROM, "");
+    }
+
+    return `from ${names.join(", ")}, on ${names.length === 1 ? "its" : "their"} way to Pi`;
+}
+
+/**
+ * What a Stop held out of the queue: it waits until someone sends it. Send sends them all, in their order; Show lists
+ * them, each with Edit (its sender's) and a × to withdraw it.
+ */
+function HeldBar({ blocked, onEdit }) {
+    const conv = useConversation();
+    const { me, users } = store.state;
+    const view = conv.view;
+    const held = view.held ?? [];
+    const [open, setOpen] = useState(false);
+
+    if (held.length === 0) {
+        return null;
+    }
+
+    const steer = canSteer();
+    const heldBy = (item) =>
+        item.by === undefined
+            ? ""
+            : item.by === me?.id
+              ? " · you"
+              : ` · ${users.find((user) => user.id === item.by)?.name ?? "someone"}`;
+
+    return html`<div class="held-bar" data-part="held">
+        <span class="grow">
+            <strong>${held.length === 1 ? "1 message held." : `${held.length} messages held.`}</strong> Stop kept ${held.length === 1 ? "it" : "them"} from Pi until sent.
+        </span>
+        <button class="link small" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+            ${open ? "Hide" : "Show"}
+        </button>
+        ${
+            steer &&
+            !blocked &&
+            html`<button
+                class="button small primary"
+                title="Send them to Pi, in their order"
+                onClick=${() => attempt(conv.actions.sendHeld)}
+            >
+                Send
+            </button>`
+        }
+        ${
+            open &&
+            html`<div class="held-list">
+                ${held.map(
+                    (item) => html`<div class="queued" key=${item.key}>
+                        <span class="queued-mode">
+                            ${item.mode === "steer" ? "Steer" : "Queue"}
+                            <span class="muted">${heldBy(item)}</span>
+                        </span>
+                        <span class="queued-text">${(item.text ?? "").replace(FROM, "")}</span>
+                        ${
+                            steer &&
+                            !blocked &&
+                            item.by !== undefined &&
+                            item.by === me?.id &&
+                            html`<button
+                                class="link small"
+                                title="Take it back into the message box to change it"
+                                onClick=${() => onEdit(item)}
+                            >
+                                Edit
+                            </button>`
+                        }
+                        ${
+                            steer &&
+                            (!blocked || item.by === me?.id) &&
+                            html`<button
+                                class="icon-button small queued-remove"
+                                aria-label="Withdraw"
+                                title="Withdraw: Pi will not get it"
+                                onClick=${() => attempt(() => conv.actions.dropHeld(item.key))}
+                            >
+                                <${Icon} name="close" size=${13} />
+                            </button>`
+                        }
+                    </div>`,
+                )}
+            </div>`
+        }
+    </div>`;
+}
+
+/** Take turns: who drives, who asked, and the buttons to hand over, ask, or take the wheel. */
+function DriverBar() {
+    const { view, me, users, presence } = store.state;
+    const turns = view.turns;
+    const [handing, setHanding] = useState(false);
+
+    if (!turns?.on) {
+        return null;
+    }
+
+    const name = (id) => users.find((user) => user.id === id)?.name ?? "someone";
+    const driving = turns.driver === me?.id;
+    const driverHere =
+        turns.driver !== undefined && presence.some((person) => person.id === turns.driver);
+    const run = (action, to) =>
+        attempt(() => actions.turns(action, to)).then(() => setHanding(false));
+
+    if (driving) {
+        const others = presence.filter(
+            (person) => person.id !== me?.id && person.role !== "viewer",
+        );
+
+        return html`<div class="driver-bar mine">
+            <span class="driver-label"><${Icon} name="wheel" size=${14} /> You're driving</span>
+            ${turns.asks.map(
+                (id) => html`<span class="driver-ask">
+                    ${name(id)} asks to drive <button class="link small" onClick=${() => run("handover", id)}>Hand over</button>
+                </span>`,
+            )}
+            <span class="grow"></span>
+            ${
+                others.length > 0 &&
+                html`<button class="link small" onClick=${() => setHanding(!handing)}>
+                    Hand over…
+                </button>`
+            }
+            <button class="link small" onClick=${() => run("release")}>Let go</button>
+            ${
+                handing &&
+                html`<div class="driver-pick">
+                    ${others.map(
+                        (person) => html`<button
+                            class="chip"
+                            onClick=${() => run("handover", person.id)}
+                        >
+                            <${Avatar} person=${person} size=${16} /> ${person.name}
+                        </button>`,
+                    )}
+                </div>`
+            }
+        </div>`;
+    }
+
+    const asked = turns.asks.includes(me?.id);
+    const canTake = !driverHere || me?.role === "owner";
+
+    return html`<div class="driver-bar">
+        <span class="driver-label">
+            <${Icon} name="wheel" size=${14} />
+            ${turns.driver === undefined ? "No one is driving" : `${name(turns.driver)} is driving${driverHere ? "" : " (away)"}`}
+        </span>
+        <span class="grow"></span>
+        ${
+            turns.driver !== undefined &&
+            driverHere &&
+            html`<button class="button small" disabled=${asked} onClick=${() => run("ask")}>
+                ${asked ? html`Asked <${Icon} name="check" size=${13} />` : "Ask to drive"}
+            </button>`
+        }
+        ${
+            canTake &&
+            html`<button class="button small primary" onClick=${() => run("claim")}>
+                Take the wheel
+            </button>`
+        }
+    </div>`;
+}
+
+/** Done when: the check Pi works toward, how many checks it took, and a way to drop it. */
+function GoalBar() {
+    const { goal } = store.state.view;
+
+    if (!goal) {
+        return null;
+    }
+
+    const command = html`<span class="mono">${goal.command}</span>`;
+    const text =
+        goal.status === "met"
+            ? html`<strong>Done:</strong> ${command} passes (check ${goal.tries} of ${goal.max}).`
+            : goal.status === "gave-up"
+              ? html`<strong>Stopped:</strong> ${command} still fails after ${goal.max} checks.`
+              : html`<strong>Until</strong> ${command} passes${goal.tries > 0 ? ` · check ${goal.tries} of ${goal.max} failed` : ""}.`;
+
+    return html`<div class=${`goal-bar ${goal.status}`}>
+        <span class="grow">${text}</span>
+        ${
+            canSteer() &&
+            html`<button class="link small" onClick=${() => attempt(actions.clearGoal)}>
+                ${goal.status === "working" ? "Drop" : "Dismiss"}
+            </button>`
+        }
+    </div>`;
+}
+
+/** How a watch's last look found the PR's checks, and why a watch ended. */
+const WATCH_CHECKS = {
+    pending: "checks running",
+    passed: "checks pass",
+    failed: "checks failed",
+};
+
+function watchEnded(watch) {
+    switch (watch.status) {
+        case "merged":
+            return "was merged.";
+        case "closed":
+            return "was closed.";
+        case "gave-up":
+            return `had more to tell than ${watch.max} messages: watch stopped.`;
+        case "expired":
+            return "had nothing new for two weeks: watch stopped.";
+        default:
+            return `could not be watched: ${watch.note ?? "something went wrong"}.`;
+    }
+}
+
+/** A PR watch: which PR, its checks, what it sent Pi; stop it, or dismiss one that ended. */
+function WatchBar() {
+    const { watch } = store.state.view;
+
+    if (!watch) {
+        return null;
+    }
+
+    const pr = html`<a href=${watch.url} target="_blank" rel="noopener">PR #${watch.number}</a>`;
+    const checks = WATCH_CHECKS[watch.checks];
+    const text =
+        watch.status === "watching"
+            ? html`<strong>Watching</strong> ${pr}${checks ? ` · ${checks}` : ""}${watch.sent > 0 ? ` · ${watch.sent} of ${watch.max} sent` : ""}${watch.unchecked ? " · owner's comments only" : ""}${watch.errors > 0 ? " · last look failed" : watch.note ? " · waiting" : ""}`
+            : html`${pr} ${watchEnded(watch)}`;
+
+    return html`<div
+        class=${`watch-bar ${watch.status}`}
+        title=${[
+            watch.title,
+            watch.unchecked &&
+                "Only the repository owner's comments count: gh cannot push there, so GitHub does not say who else can write.",
+            watch.note,
+        ]
+            .filter(Boolean)
+            .join("\n")}
+    >
+        <span class="grow">${text}</span>
+        ${
+            canSteer() &&
+            html`<button class="link small" onClick=${() => attempt(actions.unwatchPr)}>
+                ${watch.status === "watching" ? "Stop" : "Dismiss"}
+            </button>`
+        }
+    </div>`;
+}
+
+/** Images the server inlines for a model that sees them (`IMAGE_TYPES` in `commands.ts`). */
+const INLINE_IMAGES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+/**
+ * The name of `model` (`{ provider, modelId }`) when it is known not to take images and `attachments` hold one; else
+ * undefined. A model missing from the list is not known, so nothing is asked (rakazo #1996).
+ */
+export function blindModel(model, attachments) {
+    const found = store.state.models.find(
+        (each) => each.provider === model?.provider && each.id === model?.modelId,
+    );
+
+    return found !== undefined &&
+        !found.images &&
+        attachments.some((file) => INLINE_IMAGES.has(file?.mime))
+        ? found.name || found.id
+        : undefined;
+}
+
+function ChangeModelButton({ main }) {
+    return (
+        main &&
+        html`<button class="button small primary" onClick=${() => openSheet({ type: "model" })}>
+        Change model
+    </button>`
+    );
+}
+
+const paneOf = (el) => (el instanceof HTMLElement ? el.closest(".session-pane") : null);
+const isTextControl = (el) =>
+    el instanceof HTMLElement &&
+    (el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA");
+
+export function focusOnOpen(boxEl, main, skipFocus) {
+    const ownPane = paneOf(boxEl);
+
+    if (!main && ownPane) {
+        return;
+    }
+
+    const active = document.activeElement;
+    const activePane = paneOf(active);
+    const inOtherPane = Boolean(main && ownPane && activePane && activePane !== ownPane);
+
+    if (skipFocus) {
+        if (inOtherPane) {
+            active.blur();
+        }
+
+        return;
+    }
+
+    if (inOtherPane || active === boxEl || !isTextControl(active)) {
+        boxEl?.focus({ preventScroll: true });
+    }
+}
+
+function refocusAfterSend(shouldFocus, boxEl, conversationId) {
+    if (!shouldFocus) {
+        return;
+    }
+
+    const ownPane = paneOf(boxEl);
+
+    if (!ownPane) {
+        boxEl?.focus();
+
+        return;
+    }
+
+    const activePane = paneOf(document.activeElement);
+
+    if (activePane ? activePane === ownPane : conversationId === store.state.conversationId) {
+        boxEl?.focus();
+    }
+}
+
+function composeDetailFor(detail, conversationId, main) {
+    if (typeof detail === "string") {
+        return main ? detail : null;
+    }
+
+    return detail?.id === conversationId ? (detail.text ?? null) : null;
+}
+
+function useProfileHandoff({ conversationId, setFiles, setText, setCaret }) {
+    useEffect(() => {
+        const handoff = takeProfileHandoff(conversationId);
+
+        if (handoff === undefined) {
+            return;
+        }
+
+        stageFiles(handoff, (file) => actions.upload(file, conversationId), setFiles);
+        const text = drafts.get(conversationId);
+
+        setText(text);
+        setCaret(text.length);
+    });
+}
+
+export function Composer() {
+    // The chat this box sends to: the open one, or a room beside it (`ConversationView`).
+    const conv = useConversation();
+    const { templatesRev } = store.state;
+    const view = conv.view;
+    const conversationId = conv.id;
+    const historyScope = { person: store.state.me?.id, conversation: conversationId };
+    const [text, setText] = useState(() => drafts.get(conversationId));
+    const files = unsent.get(conversationId) ?? [];
+    const sending = onTheWay.has(conversationId);
+    const [, redraw] = useState(0);
+    // For this conversation's box, wherever the person is when a change (an upload ending) comes.
+    const setFiles = (change) => changeFiles(conversationId, change);
+    // The box as it is now, for a send that ends after the person typed on (rakazo 11aaeeb52).
+    const boxNow = useRef(text);
+
+    boxNow.current = text;
+    const [steer, setSteer] = useState(true);
+    // The queued message tapped open, wrapped: one line each until then. The queue holds only a message's start.
+    const [reading, setReading] = useState(null);
+    // Images sent to a model that cannot see them: asked once at Send, for these files and this model (`blindModel`).
+    const [blind, setBlind] = useState(null);
+    // Slash command suggestions: the highlighted one, and whether Escape hid the list.
+    const [pick, setPick] = useState(0);
+    const [hideCommands, setHideCommands] = useState(false);
+    // File mentions: where the caret is, and the mention Escape hid (by where it starts).
+    const [caret, setCaret] = useState(() => drafts.get(conversationId).length);
+    const [hiddenMention, setHiddenMention] = useState(null);
+    const [pastes, setPastes] = useState(() => loadPastes(conversationId));
+    // ↑ through what was sent before: where in that list, and the draft ↓ comes back to. Ctrl+R searches it.
+    const [browsing, setBrowsing] = useState(null);
+    const [searching, setSearching] = useState(false);
+    const inlineFiles = prefs().inlineFiles;
+    const box = useRef(null);
+    // The box as it comes and goes (taking the wheel shows it, with the draft in it): fitted to its text at once, and
+    // again when its width changes, which can come after the window's resize (the Peek column becoming a strip).
+    const [setBox] = useState(() => {
+        let width = -1;
+        // A new width only (fitting changes the box's height, which this hears too), fitted a frame later.
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry.contentRect.width !== width) {
+                width = entry.contentRect.width;
+                requestAnimationFrame(() => fitBox(box.current));
+            }
+        });
+
+        return (element) => {
+            box.current = element;
+            fitBox(element);
+            observer.disconnect();
+            width = -1;
+
+            if (element) {
+                observer.observe(element);
+            }
+        };
+    });
+    // Dictation writes into the box as typing does, so the draft keeps what was heard.
+    const sendVoice = useRef(null);
+    const dictation = useDictation(
+        box,
+        (value, at) => {
+            setBrowsing(null);
+            update(value, at);
+        },
+        {
+            conversationId,
+            room: conv.room,
+            onDraft: (origin, transcript) => {
+                const { value } = join(drafts.get(origin), transcript, "");
+
+                drafts.set(origin, value);
+                changed(origin);
+            },
+            onSend: (joined) => sendVoice.current?.(joined),
+        },
+    );
+    // What is above the message box, and how it shares the room with the conversation (`dock.js`).
+    const dock = useRef(null);
+    const picker = useRef(null);
+    const list = useRef(null);
+    // One per `!` command: sending it again after a lost reply runs it once.
+    const requestId = useRef(uid());
+    // An extension's command while its send is unresolved: sending the same text again finds the first run.
+    const commandRequest = useRef(null);
+    const busy = view.live.busy;
+    const agent = view.agent;
+    // A Group picks the model of its bots' rooms.
+    const groupRoom = store.state.sessions.some(
+        (session) => session.id === conversationId && session.groupRoom !== undefined,
+    );
+
+    // This conversation's send or files changed, also from a box shown before this one.
+    useEffect(() => {
+        const listener = (id) => {
+            if (id !== conversationId) {
+                return;
+            }
+
+            const draft = drafts.get(id);
+
+            redraw((count) => count + 1);
+
+            // A send that ended took its words out of the draft (`endSend`).
+            if (draft !== boxNow.current) {
+                boxNow.current = draft;
+                setText(draft);
+                setCaret(draft.length);
+
+                if (draft === "") {
+                    setPastes(loadPastes(id));
+                    setBrowsing(null);
+                }
+            }
+        };
+
+        boxListeners.add(listener);
+
+        return () => boxListeners.delete(listener);
+    }, [conversationId]);
+
+    useEffect(() => {
+        const draft = drafts.get(conversationId);
+
+        setText(draft);
+        setCaret(draft.length);
+        setPastes(loadPastes(conversationId));
+        setBrowsing(null);
+        setSearching(false);
+
+        return () => dictation.leave(conversationId);
+    }, [conversationId]);
+    // A session opens with the caret in its message box, ready to type: not on a touch screen, where the keyboard would
+    // come up over the conversation, nor after an Alt shortcut on an Apple keyboard (`openingByAlt`), nor while another
+    // text field has the focus (the docked chat a mention opened, the session search): words typed there stay there.
+    useEffect(() => {
+        const byAlt = openedByAlt === conversationId;
+
+        openedByAlt = null;
+        focusOnOpen(box.current, conv.main, coarse || byAlt);
+    }, [conv.main]);
+    // Text sent here from the chat, the notes ("Send to Pi"), or another app (Share) goes after whatever is in the box,
+    // once: the message box is made again for every session, and must not add the same text there. Shared files are
+    // attached the same way.
+    const insert = store.state.composerInsert;
+
+    useProfileHandoff({ conversationId, setFiles, setText, setCaret });
+    useEffect(() => {
+        if (!conv.main || !insert || insert.n <= insertedUpTo) {
+            return;
+        }
+
+        insertedUpTo = insert.n;
+
+        if (insert.files?.length > 0) {
+            addFiles(insert.files);
+        }
+
+        if (insert.text === "") {
+            return;
+        }
+
+        const current = drafts.get(conversationId);
+
+        update(
+            current.trim() === ""
+                ? insert.text
+                : `${current.replace(/\s+$/, "")}${insert.inline ? " " : "\n\n"}${insert.text}`,
+        );
+        requestAnimationFrame(() => {
+            const element = box.current;
+
+            if (!element) {
+                return;
+            }
+
+            element.focus();
+            element.setSelectionRange(element.value.length, element.value.length);
+        });
+    }, [insert?.n]);
+    useEffect(() => {
+        const fit = () => fitBox(box.current);
+
+        fit();
+        addEventListener("resize", fit);
+
+        return () => removeEventListener("resize", fit);
+    }, [text]);
+
+    useEffect(() => {
+        if (box.current?.value.startsWith("/")) {
+            loadTemplates();
+        }
+    }, [templatesRev]);
+
+    const update = (value, at = value.length) => {
+        // Changed words are a new message, also when typed again the same: not one sent again after a lost answer.
+        if (value !== text) {
+            dropRequest(conversationId);
+        }
+
+        setText(value);
+        setCaret(at);
+        drafts.set(conversationId, value);
+        setPick(0);
+
+        if (!value.startsWith("/") || value === "/") {
+            setHideCommands(false);
+        }
+
+        if (value.startsWith("/")) {
+            loadTemplates();
+        }
+
+        // A command is not a message to Pi: no "typing to Pi" for it.
+        if (conv.main) {
+            typing(value.trim() === "" || value.startsWith("/") ? null : "pi");
+        }
+    };
+
+    // something else on the page (the main bot's starters) puts words in the box for the person to finish.
+    useEffect(() => {
+        const fill = (event) => {
+            const next = composeDetailFor(event.detail, conversationId, conv.main);
+
+            if (next !== null) {
+                update(next);
+                box.current?.focus({ preventScroll: true });
+            }
+        };
+
+        document.addEventListener("nadi:compose", fill);
+
+        return () => document.removeEventListener("nadi:compose", fill);
+    }, [conversationId, conv.main]);
+
+    // Ctrl+R: what was sent before that has the words in the box.
+    const recalled = searching ? searchHistory(text, historyScope) : [];
+    const chosenRecall = recalled[Math.min(pick, recalled.length - 1)];
+    const suggestions = hideCommands || searching ? [] : suggestCommands(text, !conv.main);
+    const chosen = suggestions[Math.min(pick, suggestions.length - 1)];
+    const parsed = parseCommand(text, !conv.main);
+    const template = parsed ? null : parseTemplate(text);
+    // `!command` runs in the session's folder and Pi sees it; `!!command`, only the people here.
+    const shell = text.startsWith("!")
+        ? { context: !text.startsWith("!!"), command: text.replace(/^!!?/, "").trim() }
+        : null;
+    const mentionsFiles = !shell && !parsed && MENTIONS_FILE.test(text);
+    const pasted = PASTED.test(text);
+
+    PASTED.lastIndex = 0;
+    // The @path being typed at the caret, and the files that match it. Slash command names come first.
+    const typed = suggestions.length === 0 && !searching && !shell ? mentionAt(text, caret) : null;
+    const mention = typed && typed.start !== hiddenMention ? typed : null;
+    const found = suggestMention(mention, conv.id, agent?.cwd);
+    const matches = found.items;
+    const chosenFile = matches[Math.min(pick, matches.length - 1)];
+
+    // A new mention checks the folder's list again, in the background; a hidden one shows again once it is gone.
+    useEffect(() => {
+        if (mention) {
+            loadFiles({}, conv.id, agent?.cwd);
+        }
+    }, [mention?.start, conversationId, agent?.cwd]);
+    useEffect(() => {
+        if (!typed && hiddenMention !== null) {
+            setHiddenMention(null);
+        }
+    }, [typed === null]);
+    // Arrowing through a long list keeps the highlighted one in view.
+    useEffect(
+        () => list.current?.querySelector(".command.on")?.scrollIntoView({ block: "nearest" }),
+        [pick],
+    );
+
+    const focusEnd = () =>
+        requestAnimationFrame(() => {
+            const element = box.current;
+
+            if (!element) {
+                return;
+            }
+
+            element.focus();
+            element.setSelectionRange(element.value.length, element.value.length);
+        });
+
+    /** Run a slash command. The text goes away once it worked; attached files stay for the next message. */
+    const runCommand = async ({ command, arg }, sent) => {
+        let request = null;
+
+        if (command.extension) {
+            const kept = commandRequest.current;
+
+            request =
+                kept?.commandId === command.id &&
+                kept.text === sent &&
+                kept.conversationId === conversationId
+                    ? kept
+                    : { requestId: uid(), commandId: command.id, text: sent, conversationId };
+            commandRequest.current = request;
+        }
+
+        const ok = await runAsSend(conversationId, text, () =>
+            attempt(async () => {
+                try {
+                    await command.run(arg, request?.requestId, conv.actions, conversationId);
+                } catch (error) {
+                    // A 4xx made no run, or refused it for good: the next send is a new request. After a network
+                    // error or a 5xx, the run may be there: the same send finds it.
+                    if (error.status >= 400 && error.status < 500) {
+                        commandRequest.current = null;
+                    }
+
+                    throw error;
+                }
+
+                return true;
+            }),
+        );
+
+        if (ok) {
+            commandRequest.current = null;
+        }
+    };
+
+    /**
+     * A picked file goes into the box in place of what was typed, with a space after it. A folder goes in with its "/",
+     * and its own files show next.
+     */
+    const chooseFile = (item) => {
+        const written = mentionText(item.path);
+        const rest = text.slice(mention.end);
+        const space = item.dir || /^\s/.test(rest) ? "" : " ";
+        const at = mention.start + written.length + (item.dir ? 0 : 1);
+
+        update(`${text.slice(0, mention.start)}${written}${space}${rest}`, at);
+        requestAnimationFrame(() => {
+            const element = box.current;
+
+            if (!element) {
+                return;
+            }
+
+            element.focus();
+            element.setSelectionRange(at, at);
+        });
+    };
+
+    /** Tab completes without running; taps and Enter keep their usual behavior. */
+    const choose = (command, completeOnly = false) => {
+        if (completeOnly || command.args || command.template) {
+            update(`/${command.name}${command.args || command.template ? " " : ""}`);
+            focusEnd();
+        } else {
+            runCommand({ command, arg: "" }, `/${command.name}`);
+        }
+    };
+
+    const forget = forgetPreviews;
+
+    // Something in the box: on a phone while Pi works, Send takes the mic's place (style.css).
+    const recording = dictation.state === "recording";
+    const transcribing = dictation.state === "transcribing";
+    const filled = text.trim() !== "" || files.length > 0;
+    const uploading = files.some((file) => file.state === "uploading");
+    const canSend =
+        !sending &&
+        !uploading &&
+        !transcribing &&
+        (recording || text.trim() !== "" || files.some((file) => file.state === "done"));
+
+    /** Run `!command` in the session's folder. Its entry shows once it is done; until then, a row says it runs. */
+    const runShell = async (full, was = text) => {
+        const command = full.replace(/^!!?/, "").trim();
+
+        if (command === "") {
+            return notify("info", "Say which command to run, such as !git status.");
+        }
+
+        const started = await runAsSend(conversationId, was, () =>
+            attempt(() => conv.actions.shell(command, !full.startsWith("!!"), requestId.current)),
+        );
+
+        if (!started) {
+            return;
+        }
+
+        store.set((state) => ({
+            pendingShells: [
+                ...state.pendingShells,
+                { taskId: started.taskId, command, conversationId, at: Date.now() },
+            ],
+        }));
+        requestId.current = uid();
+
+        // What went out stays for ↑. Its words and pastes left the draft as it went (`runAsSend`).
+        if (full.length <= REMEMBER_CHARS) {
+            remember(full, historyScope);
+        }
+    };
+
+    const send = async ({ asFiles = false, text: override, fromVoice = false } = {}) => {
+        if (override === undefined && dictation.state === "transcribing") {
+            return;
+        }
+
+        if (override === undefined && dictation.state === "recording") {
+            const startTrimmed = (box.current?.value ?? text).trimStart();
+
+            if (uploading || startTrimmed.startsWith("/") || startTrimmed.startsWith("!")) {
+                dictation.stop();
+            } else {
+                dictation.send();
+            }
+
+            return;
+        }
+
+        const body = override ?? text;
+        const ready =
+            !sending &&
+            !uploading &&
+            (body.trim() !== "" || files.some((file) => file.state === "done"));
+
+        if (!ready) {
+            return;
+        }
+
+        const full = expandPastes(body, pastes);
+        const trimmed = full.trimStart();
+
+        if (fromVoice && (trimmed.startsWith("/") || trimmed.startsWith("!"))) {
+            return;
+        }
+
+        const commandMatch = override === undefined ? parsed : parseCommand(full, !conv.main);
+        const isShell = override === undefined ? Boolean(shell) : trimmed.startsWith("!");
+
+        if (commandMatch) {
+            if (full.length <= REMEMBER_CHARS) {
+                remember(full, historyScope);
+            }
+
+            return runCommand(parseCommand(full, !conv.main) ?? commandMatch, full);
+        }
+
+        if (isShell) {
+            return runShell(full, body);
+        }
+
+        const attachments = files
+            .filter((file) => file.state === "done")
+            .map((file) => file.attachment);
+        const cannotSee = asFiles ? undefined : blindModel(view.agent?.model, attachments);
+
+        // The server sends such images as files the model can open but not see (`commands.ts`): say so first.
+        if (cannotSee !== undefined) {
+            setBlind(cannotSee);
+
+            return;
+        }
+
+        setBlind(null);
+        // The send is the conversation's, not this box's: switched away and back, it is still on its way (`runAsSend`).
+        const id = conversationId;
+        const going = new Set(
+            files.filter((file) => file.state === "done").map((file) => file.key),
+        );
+        const hasMentions =
+            override === undefined
+                ? mentionsFiles
+                : !isShell && !commandMatch && MENTIONS_FILE.test(body);
+
+        const ok = await runAsSend(id, body, () =>
+            attempt(() =>
+                conv.actions.submit(
+                    full,
+                    attachments,
+                    busy && steer && !groupRoom ? "steer" : "followUp",
+                    inlineFiles && hasMentions,
+                    requestFor(id, JSON.stringify([full, attachments])),
+                ),
+            ),
+        );
+
+        if (ok) {
+            if (full.length <= REMEMBER_CHARS) {
+                remember(full, historyScope);
+            }
+
+            // Only what went: a file added while it sent stays for the next message.
+            changeFiles(id, (current) => {
+                forget(current.filter((file) => going.has(file.key)));
+
+                return current.filter((file) => !going.has(file.key));
+            });
+        }
+
+        refocusAfterSend(ok && !coarse, box.current, id);
+    };
+
+    sendVoice.current = (joined) => send({ text: joined, fromVoice: true });
+
+    // Edit on a held message (Pi Pocket 53f1a942): it leaves the held list and comes back into the box, after what is
+    // there, with its files.
+    const editHeld = async (item) => {
+        const back = await attempt(() => conv.actions.editHeld(item.key));
+
+        if (!back) {
+            return;
+        }
+
+        const now = box.current?.value ?? text ?? "";
+        const value = now.trim() === "" ? back.text : `${now.replace(/\s+$/, "")}\n\n${back.text}`;
+
+        update(value);
+        setFiles((current) => [
+            ...current,
+            ...(back.attachments ?? []).map((attachment) => ({
+                key: uid(),
+                name: attachment.name,
+                size: attachment.size,
+                state: "done",
+                preview: null,
+                attachment,
+            })),
+        ]);
+        requestAnimationFrame(() => box.current?.focus());
+    };
+
+    /** Put a message sent before into the box, to send again or change. */
+    const recall = (value, at = value.length) => {
+        update(value, at);
+        requestAnimationFrame(() => box.current?.setSelectionRange(at, at));
+    };
+
+    /**
+     * ↑ in an empty box, or with the caret at its very start, goes back through what was sent; once going back, ↑ on
+     * the first line goes further and ↓ on the last line comes forward, then to the draft. A draft is never replaced by
+     * moving the caret up through it.
+     */
+    const browseHistory = (event) => {
+        const element = event.currentTarget;
+
+        if (element.selectionStart !== element.selectionEnd) {
+            return false;
+        }
+
+        const list = sentHistory(historyScope);
+
+        if (event.key === "ArrowUp") {
+            const starts =
+                text === "" ||
+                pressedUpAtStart(event) ||
+                (browsing !== null && !text.slice(0, element.selectionStart).includes("\n"));
+
+            if (!starts) {
+                return false;
+            }
+
+            const index = (browsing?.index ?? list.length) - 1;
+
+            if (index < 0) {
+                return false;
+            }
+
+            setBrowsing({ index, draft: browsing?.draft ?? text });
+            recall(list[index]);
+
+            return true;
+        }
+
+        if (browsing === null || text.slice(element.selectionEnd).includes("\n")) {
+            return false;
+        }
+
+        const index = browsing.index + 1;
+
+        if (index < list.length) {
+            setBrowsing({ ...browsing, index });
+            recall(list[index]);
+        } else {
+            setBrowsing(null);
+            recall(browsing.draft);
+        }
+
+        return true;
+    };
+
+    const onKey = (event) => {
+        if (
+            event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === "r"
+        ) {
+            event.preventDefault();
+            setSearching(!searching);
+            setPick(0);
+
+            return;
+        }
+
+        // While searching, these keys are the search's: with nothing found, Enter must not send the search words.
+        if (searching && !composing(event)) {
+            if (movePicker(event, recalled.length, pick, setPick)) {
+                return;
+            }
+
+            if (event.key === "Escape") {
+                event.preventDefault();
+                setSearching(false);
+
+                return;
+            }
+
+            if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
+                event.preventDefault();
+
+                if (chosenRecall === undefined) {
+                    return;
+                }
+
+                setSearching(false);
+                recall(chosenRecall);
+
+                return;
+            }
+        }
+
+        if (matches.length > 0 && !composing(event)) {
+            if (movePicker(event, matches.length, pick, setPick)) {
+                return;
+            }
+
+            if (event.key === "Escape") {
+                event.preventDefault();
+                setHiddenMention(mention.start);
+
+                return;
+            }
+
+            // Tab completes; Enter completes too, unless the file's path is typed out already, which sends.
+            const typedOut = !chosenFile.dir && mention.query === chosenFile.path;
+
+            if (
+                event.key === "Tab" ||
+                (event.key === "Enter" && !event.shiftKey && !coarse && !typedOut)
+            ) {
+                event.preventDefault();
+                chooseFile(chosenFile);
+
+                return;
+            }
+        }
+
+        if (suggestions.length > 0 && !composing(event)) {
+            if (movePicker(event, suggestions.length, pick, setPick)) {
+                return;
+            }
+
+            if (event.key === "Escape") {
+                event.preventDefault();
+                setHideCommands(true);
+
+                return;
+            }
+
+            const typedOut = parsed && text.trim() === `/${chosen.name}`;
+            const tab = event.key === "Tab";
+
+            if (tab || (event.key === "Enter" && !event.shiftKey && !coarse && !typedOut)) {
+                event.preventDefault();
+                choose(chosen, tab);
+
+                return;
+            }
+        }
+
+        if (
+            (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+            !composing(event) &&
+            !event.shiftKey &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey
+        ) {
+            if (browseHistory(event)) {
+                event.preventDefault();
+            }
+
+            return;
+        }
+
+        if (event.key === "Enter" && !event.shiftKey && !coarse && !composing(event)) {
+            event.preventDefault();
+            send();
+        }
+    };
+
+    const addFiles = (list) => stageFiles(list, conv.actions.upload, setFiles);
+
+    const onPaste = (event) => {
+        const pastedFiles = [...(event.clipboardData?.files ?? [])];
+
+        if (pastedFiles.length > 0) {
+            event.preventDefault();
+            addFiles(pastedFiles);
+
+            return;
+        }
+
+        // A long paste goes in as a placeholder, so the box stays readable; the message goes out with the text.
+        const value = event.clipboardData?.getData("text/plain") ?? "";
+        const lines = value.replace(/\n$/, "").split("\n").length;
+
+        if (lines <= PASTE_LINES && value.length <= PASTE_CHARS) {
+            return;
+        }
+
+        event.preventDefault();
+        const n = Math.max(0, ...Object.keys(pastes).map(Number)) + 1;
+        const label = `[Pasted text #${n} · ${lines > 1 ? `${lines} lines` : `${value.length} characters`}]`;
+        const next = { ...pastes, [n]: value };
+
+        setPastes(next);
+        savePastes(conversationId, next);
+        const element = event.currentTarget;
+        const at = element.selectionStart + label.length;
+
+        recall(
+            `${text.slice(0, element.selectionStart)}${label}${text.slice(element.selectionEnd)}`,
+            at,
+        );
+    };
+
+    const placeholder =
+        dictation.state === "recording"
+            ? "Recording — tap Send to send, or type…"
+            : dictation.state === "transcribing"
+              ? "Transcribing…"
+              : busy
+                ? steer
+                    ? "Steer the current run…"
+                    : "Queue a message for after this run…"
+                : sessionBot()
+                  ? `Message ${sessionBot().name}…`
+                  : "Ask anything…";
+    const inbox = view.inbox ?? [];
+    const { me, users } = store.state;
+    const queuedBy = (item) =>
+        item.by === undefined
+            ? ""
+            : item.by === me?.id
+              ? " · you"
+              : ` · ${users.find((user) => user.id === item.by)?.name ?? "someone"}`;
+
+    useDock(dock);
+    // View only now, or someone else took the wheel: the box goes, and dictation with it.
+    const writes = !collab() || (canSteer() && !(view.turns?.on && view.turns.driver !== me?.id));
+
+    useEffect(() => {
+        if (!writes) {
+            dictation.leave(conversationId);
+        }
+    }, [writes]);
+
+    if (collab() && !canSteer()) {
+        return html`<footer
+            class="composer-wrap"
+            data-part="composer"
+            data-room=${conv.room}
+        >
+            <div class="dock" data-part="dock" ref=${dock}>
+                ${conv.main && html`<${TypingLine} where="pi" />`}
+            </div>
+            ${conv.main && html`<${ParentSessionButton} />`}
+            <div class="view-only">
+                <span>
+                    <strong>View only.</strong> You can read along, react, and chat with the people here.
+                </span>
+                <button class="button small" onClick=${() => openSheet({ type: "chat" })}>
+                    <${Icon} name="chat" size=${15} /> Chat
+                </button>
+            </div>
+            <${StatusLine} />
+        </footer>`;
+    }
+
+    const turns = view.turns;
+    const blocked = collab() && turns?.on && turns.driver !== me?.id;
+
+    return html`<footer
+        class="composer-wrap"
+        data-part="composer"
+        data-room=${conv.room}
+    >
+        <div class="dock" data-part="dock" ref=${dock}>
+            ${conv.main && html`<${TypingLine} where="pi" />`}
+            <${HeldBar} blocked=${blocked} onEdit=${editHeld} />
+            ${
+                // How many wait: shown when the queue does not show them all (`dock.js`).
+                inbox.length > 0 &&
+                html`<div class="inbox-count">
+                    ${inbox.length} ${inbox.length === 1 ? "message" : "messages"} waiting for Pi
+                </div>`
+            }
+            ${
+                inbox.length > 0 &&
+                html`<div class="inbox">
+                    ${inbox.map(
+                        (item) => html`<div class="queued">
+                            <span class="queued-mode">
+                                ${queuedMode(item)}
+                                <span class="muted">${queuedBy(item)}</span>
+                            </span>
+                            <button
+                                class=${`queued-text ${reading === item.id ? "open" : ""}`}
+                                aria-expanded=${reading === item.id}
+                                onClick=${() => setReading(reading === item.id ? null : item.id)}
+                            >
+                                ${queuedText(item)}
+                            </button>
+                            ${
+                                canSteer() &&
+                                (!blocked || item.by === me?.id) &&
+                                html`<button
+                                    class="icon-button small queued-remove"
+                                    aria-label=${queuedReports(item) ? "Discard these reports" : "Withdraw"}
+                                    title=${queuedReports(item) ? "Discard these reports: Pi will not get them" : "Withdraw"}
+                                    onClick=${() => attempt(() => conv.actions.withdraw(item.id))}
+                                >
+                                    <${Icon} name="close" size=${13} />
+                                </button>`
+                            }
+                        </div>`,
+                    )}
+                </div>`
+            }
+            ${
+                conv.main &&
+                html`${collab() && html`<${DriverBar} />`}
+                    <${GoalBar} />
+                    <${WatchBar} />
+                    <${TrustBar} />`
+            }
+        </div>
+        ${conv.main && html`<${ParentSessionButton} />`}
+        ${
+            blocked
+                ? html`${
+                      busy &&
+                      html`<div class="composer-row stop-only">
+                          <span class="muted small grow">Pi is working…</span>
+                          <${StopButton} />
+                      </div>`
+                  }`
+                : html`${
+                      searching &&
+                      html`<div
+                          class="commands history-options"
+                          role="listbox"
+                          aria-label="Sent before"
+                          ref=${list}
+                      >
+                          <div class="file-note">
+                              Sent in this session${text.trim() ? ` with “${text.trim()}”` : ""} · Enter puts it in the box · Esc closes
+                          </div>
+                          ${recalled.map(
+                              (each) => html`<button
+                                  class=${`command ${each === chosenRecall ? "on" : ""}`}
+                                  role="option"
+                                  aria-selected=${each === chosenRecall}
+                                  onMouseDown=${(event) => event.preventDefault()}
+                                  onClick=${() => {
+                                      setSearching(false);
+                                      recall(each);
+                                  }}
+                              >
+                                  <span class="command-description history-text">
+                                      ${each.replace(/\s+/g, " ")}
+                                  </span>
+                              </button>`,
+                          )}
+                          ${
+                              recalled.length === 0 &&
+                              html`<div class="file-note">
+                                  Nothing you sent from this browser in this session matches.
+                              </div>`
+                          }
+                      </div>`
+                  }
+                ${
+                    shell &&
+                    html`<div class="command-hint">
+                        <span class="command-name">${shell.context ? "!" : "!!"}</span> <span class="muted">· runs in this session's folder · ${shell.context ? "Pi sees the output (!! to keep it from Pi)" : "only the people here see the output"}</span>
+                    </div>`
+                }
+                ${
+                    pasted &&
+                    !shell &&
+                    html`<div class="command-hint muted">
+                        Pasted text goes out in full where its placeholder is.
+                    </div>`
+                }
+                ${
+                    mentionsFiles &&
+                    !mention &&
+                    !searching &&
+                    html`<div class="command-hint wraps">
+                        <span class="muted">
+                            ${inlineFiles ? "Mentioned files go with the message." : "Pi reads the files you mention."}
+                        </span>
+                        ${" "}
+                        <button
+                            class="link small"
+                            onMouseDown=${(event) => event.preventDefault()}
+                            onClick=${() => {
+                                setPrefs({ inlineFiles: !inlineFiles });
+                            }}
+                        >
+                            ${inlineFiles ? "Let Pi read them" : "Send them along"}
+                        </button>
+                    </div>`
+                }
+                ${
+                    mention &&
+                    (matches.length > 0 || found.loading) &&
+                    html`<div
+                        class="commands file-options"
+                        role="listbox"
+                        aria-label="Files"
+                        ref=${list}
+                    >
+                        ${matches.map(
+                            (item) => html`<button
+                                key=${item.path}
+                                class=${`command file-option ${item === chosenFile ? "on" : ""}`}
+                                role="option"
+                                aria-selected=${item === chosenFile}
+                                onMouseDown=${(event) => event.preventDefault()}
+                                onClick=${() => chooseFile(item)}
+                            >
+                                <${Icon}
+                                    name=${item.dir ? "folder" : "file"}
+                                    size=${14}
+                                    class="file-icon"
+                                />
+                                <span class="file-name">
+                                    <${Marked} text=${item.name} hits=${item.nameHits} />
+                                    ${item.dir ? "/" : ""}
+                                </span>
+                                <span class="command-description">
+                                    <${Marked} text=${item.parent} hits=${item.parentHits} />
+                                </span>
+                            </button>`,
+                        )}
+                        ${matches.length === 0 && html`<div class="file-note">Finding files…</div>`}
+                        ${
+                            found.truncated &&
+                            html`<div class="file-note">
+                                A large folder: only the files nearest its top are listed.
+                            </div>`
+                        }
+                    </div>`
+                }
+                ${
+                    suggestions.length > 0 &&
+                    html`<div class="commands" role="listbox" ref=${list}>
+                        ${suggestions.map(
+                            (command) => html`<button
+                                class=${`command ${command === chosen ? "on" : ""}`}
+                                role="option"
+                                aria-selected=${command === chosen}
+                                onMouseDown=${(event) => event.preventDefault()}
+                                onClick=${() => choose(command)}
+                            >
+                                <span class="command-name">/${command.name}</span>
+                                ${
+                                    command.args &&
+                                    html`<span class="command-args">${command.args}</span>`
+                                }
+                                <span class="command-description">${command.description}</span>
+                            </button>`,
+                        )}
+                    </div>`
+                }
+                ${
+                    suggestions.length === 0 &&
+                    parsed &&
+                    html`<div class="command-hint">
+                        <span class="command-name">/${parsed.command.name}</span>
+                        ${
+                            parsed.command.args &&
+                            html` <span class="command-args">${parsed.command.args}</span>`
+                        } <span class="muted">· ${parsed.command.description} · not sent to Pi</span>
+                    </div>`
+                }
+                ${
+                    suggestions.length === 0 &&
+                    template &&
+                    html`<div class="command-hint">
+                        <span class="command-name">/${template.name}</span>
+                        ${
+                            template.args &&
+                            html` <span class="command-args">${template.args}</span>`
+                        } <span class="muted">· ${template.skill ? "skill · Pi gets its instructions with your request" : "prompt template · Pi gets it filled in"}</span>
+                    </div>`
+                }
+                ${
+                    blind !== null &&
+                    blindModel(
+                        agent?.model,
+                        files.map((file) => file.attachment),
+                    ) === blind &&
+                    html`<div class="image-warning" role="alert">
+                        <span class="grow">
+                            ${blind} cannot see images: they go as files it can open, not look at.
+                        </span>
+                        <span class="trust-actions">
+                            <button class="link small" onClick=${() => send({ asFiles: true })}>
+                                Send as files
+                            </button>
+                            <${ChangeModelButton} main=${conv.main} />
+                        </span>
+                    </div>`
+                }
+                ${conv.main && html`<${OnboardingReminder} /><${InstallHint} />`}
+                <div
+                    class=${`composer ${busy ? "busy" : ""} ${filled ? "filled" : ""} ${recording ? "voice-recording" : ""}`}
+                    data-part="message-box"
+                    onClick=${(event) => {
+                        // The box is one target: a tap on its edge, around the files sent along, between its buttons,
+                        // or on Send with nothing to send (a disabled button takes no taps), goes to the text.
+                        if (
+                            event.target === event.currentTarget ||
+                            event.target.classList.contains("composer-row") ||
+                            event.target.classList.contains("files")
+                        ) {
+                            box.current?.focus();
+                        }
+                    }}
+                    onDragOver=${(event) => event.preventDefault()}
+                    onDrop=${(event) => {
+                        event.preventDefault();
+                        addFiles([...(event.dataTransfer?.files ?? [])]);
+                    }}
+                >
+                    <${StagedFiles}
+                        files=${files}
+                        onRemove=${(file) => {
+                            forget([file]);
+                            setFiles((current) => current.filter((each) => each.key !== file.key));
+                        }}
+                    />
+                    <${VoiceStrip} dictation=${dictation} />
+                    <textarea
+                        ref=${setBox}
+                        rows="1"
+                        value=${text}
+                        placeholder=${placeholder}
+                        onInput=${(event) => {
+                            setBrowsing(null);
+                            update(event.currentTarget.value, event.currentTarget.selectionStart);
+                        }}
+                        onKeyDown=${onKey}
+                        onKeyUp=${(event) => setCaret(event.currentTarget.selectionStart)}
+                        onClick=${(event) => setCaret(event.currentTarget.selectionStart)}
+                        onFocus=${() => loadFiles({ ifMissing: true }, conv.id, agent?.cwd)}
+                        onPaste=${onPaste}
+                        enterkeyhint=${coarse ? "enter" : "send"}
+                    ></textarea>
+                    <div class="composer-row" data-part="composer-tools">
+                        ${conv.main && html`<${PlacesButton} />`}
+                        <button
+                            class="icon-button attach-button"
+                            data-part="composer-button"
+                            aria-label="Attach files"
+                            title="Attach files"
+                            onClick=${() => picker.current?.click()}
+                        >
+                            <${Icon} name="clip" size=${17} />
+                        </button>
+                        <input
+                            ref=${picker}
+                            type="file"
+                            multiple
+                            hidden
+                            onChange=${(event) => {
+                                addFiles([...event.currentTarget.files]);
+                                event.currentTarget.value = "";
+                            }}
+                        />
+                        <${ModelChip}
+                            agent=${agent}
+                            groupRoom=${groupRoom}
+                            onOpen=${() => openSheet({ type: "model", conversationId })}
+                        />
+                        <span class="grow"></span>
+                        ${
+                            busy &&
+                            !groupRoom &&
+                            html`<div
+                                class="mode-switch"
+                                data-part="composer-button mode-switch"
+                                role="radiogroup"
+                                aria-label="Send as"
+                                onKeyDown=${(event) => {
+                                    // Arrows move between the two, as in any group of radio buttons.
+                                    if (/^Arrow(Left|Right|Up|Down)$/.test(event.key)) {
+                                        const group = event.currentTarget;
+
+                                        event.preventDefault();
+                                        setSteer(!steer);
+                                        requestAnimationFrame(() =>
+                                            group.querySelector('[aria-checked="true"]')?.focus(),
+                                        );
+                                    }
+                                }}
+                            >
+                                ${[
+                                    [true, "Steer", "Pi reads it now, between steps"],
+                                    [false, "Queue", "Pi reads it when this run ends"],
+                                ].map(
+                                    ([value, label, tip]) => html`<button
+                                        role="radio"
+                                        aria-checked=${steer === value ? "true" : "false"}
+                                        tabindex=${steer === value ? "0" : "-1"}
+                                        class=${steer === value ? "on" : ""}
+                                        title=${tip}
+                                        onMouseDown=${(event) => event.preventDefault()}
+                                        onClick=${() => setSteer(value)}
+                                    >
+                                        ${label}
+                                    </button>`,
+                                )}
+                            </div>`
+                        }
+                        <${DictationControls}
+                            dictation=${dictation}
+                            class="composer-mic"
+                            part="composer-button"
+                        />
+                        <button
+                            class=${`send-button ${canSend ? "ready" : ""}`}
+                            data-part="send-button"
+                            data-state=${canSend ? "ready" : undefined}
+                            aria-label="Send"
+                            title=${coarse ? "Send" : "Send (Enter)"}
+                            disabled=${!canSend}
+                            onClick=${send}
+                        >
+                            ${
+                                sending
+                                    ? html`<${Spinner} />`
+                                    : html`<${Icon} name="send" size=${16} stroke=${2.4} />`
+                            }
+                        </button>
+                        ${busy && html`<${StopButton} />`}
+                    </div>
+                </div>`
+        }
+        <${StatusLine} />
+    </footer>`;
+}
+
+/**
+ * The message box grows with what is written, to 40% of the screen; its least height (two lines, or one on a short
+ * screen) is the stylesheet's, and changes with the screen.
+ */
+function fitBox(element) {
+    if (!element) {
+        return;
+    }
+
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, innerHeight * 0.4)}px`;
+}
+
+/** Stop the run: a square in the failure color. */
+function StopButton() {
+    const { actions: act } = useConversation();
+
+    return html`<button
+        class="stop-button"
+        data-part="composer-button stop-button"
+        aria-label="Stop"
+        title="Stop (Esc twice). Queued messages are held until someone sends them"
+        onClick=${() => attempt(() => act.abort())}
+    >
+        <${Icon} name="stop" size=${13} />
+    </button>`;
+}
+
+/**
+ * Phones: the session's places (Files, Changes, the browser…) from beside the message box, where a thumb reaches; the
+ * top bar's buttons are a stretch with one hand. A dot when the chat has news or a page is open.
+ */
+function PlacesButton() {
+    const { browser } = store.state;
+    const news =
+        (collab() && chatUnread() > 0) ||
+        (browser?.open && browser.url !== "" && browser.url !== "about:blank");
+
+    return html`<button
+        class="icon-button places-button badge-host"
+        data-part="composer-button"
+        aria-label="Places: Files, Changes, Browser, and more"
+        title="Places (or swipe up here)"
+        onClick=${() => openSheet({ type: "places" })}
+    >
+        <${Icon} name="grid" />
+        ${news && html`<span class="browser-dot" aria-hidden="true"></span>`}
+    </button>`;
+}
+
+/**
+ * The status line's shorter forms, in the order a narrow line takes them until it fits on one row: shorter words and
+ * gaps, the guard's and the context's labels, then the cache, then the wait for the first token.
+ */
+const SHORTER = ["words", "guard", "context", "cache", "wait"];
+/** What each status line was last fitted for: its text. Its width is the observer's to watch. */
+const fitted = new WeakMap();
+
+/** Whether the items that show sit on one row: their middles line up. */
+function oneRow(line) {
+    const middles = [...line.children]
+        .map((child) => child.getBoundingClientRect())
+        .filter((box) => box.width > 0)
+        .map((box) => box.top + box.height / 2);
+
+    return middles.every((middle) => Math.abs(middle - middles[0]) < 2);
+}
+
+/** Mark visible items that begin a visual row (first item or wrapped at narrow widths) so theme dividers hide there. */
+function markLineStarts(line) {
+    let rowMiddle = null;
+
+    for (const child of line.children) {
+        const box = child.getBoundingClientRect();
+
+        if (box.width === 0) {
+            delete child.dataset.lineStart;
+            continue;
+        }
+
+        const middle = box.top + box.height / 2;
+        const startsRow = rowMiddle === null || Math.abs(middle - rowMiddle) >= 2;
+
+        if (startsRow) {
+            rowMiddle = middle;
+            child.dataset.lineStart = "";
+        } else {
+            delete child.dataset.lineStart;
+        }
+    }
+}
+
+/**
+ * The whole line where it fits on one row; otherwise each shorter form in turn, until one does. Only when its text
+ * changed, or `again`: a render that changed nothing measures nothing.
+ */
+function fitStatus(line, again = false) {
+    if (!line) {
+        return;
+    }
+
+    const key = line.textContent;
+
+    // Hidden, it has no width to fit: the observer hears it show.
+    if ((!again && fitted.get(line) === key) || line.clientWidth === 0) {
+        return;
+    }
+
+    fitted.set(line, key);
+
+    for (let step = 0; step <= SHORTER.length; step++) {
+        line.dataset.short = SHORTER.slice(0, step).join(" ");
+
+        if (oneRow(line)) {
+            markLineStarts(line);
+
+            return;
+        }
+    }
+
+    markLineStarts(line);
+}
+
+/** Keep the status line in `ref` on one row: after every render, when its width changes, and once the font loads. */
+function useStatusFit(ref) {
+    useLayoutEffect(() => fitStatus(ref.current));
+    useEffect(() => {
+        const line = ref.current;
+
+        if (!line) {
+            return;
+        }
+
+        let frame = 0;
+        let gone = false;
+        let width = -1;
+        // A new width only (fitting changes the line's height, which this hears too), fitted a frame later.
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry.contentRect.width === width) {
+                return;
+            }
+
+            width = entry.contentRect.width;
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => fitStatus(line, true));
+        });
+
+        const retheme = () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => fitStatus(line, true));
+        };
+
+        observer.observe(line);
+        document.fonts?.ready.then(() => !gone && fitStatus(line, true));
+        document.addEventListener("nadi:theme", retheme);
+
+        return () => {
+            gone = true;
+            cancelAnimationFrame(frame);
+            observer.disconnect();
+            document.removeEventListener("nadi:theme", retheme);
+        };
+    }, []);
+}
+
+/** Seconds, as the status line says them: 0.4s, 3.2s, 14s. */
+const seconds = (ms) => (ms >= 10_000 ? `${Math.round(ms / 1000)}s` : `${(ms / 1000).toFixed(1)}s`);
+
+/**
+ * How fast the newest answer came, once Appearance turns it on: its tokens a second, and how long its first token
+ * took. Narrow, "42 tok/s · 1.2s"; an answer that came in one flush has no speed, only its wait.
+ */
+function SpeedPart({ stats }) {
+    const rate = stats.tokensPerSec;
+    const wait = stats.ttftMs;
+
+    if (rate === undefined && wait === undefined) {
+        return null;
+    }
+
+    const title = [
+        rate !== undefined && `${rate.toFixed(1)} tokens a second`,
+        wait !== undefined && `its first token after ${(wait / 1000).toFixed(2)}s`,
+    ]
+        .filter(Boolean)
+        .join(", ");
+
+    return html`<span
+        class=${`speed ${rate === undefined ? "wait-only" : ""}`}
+        title=${`How fast the last answer came: ${title}`}
+    >
+        ${
+            rate !== undefined &&
+            html`<span class="rate">
+                <span class="num">${rate < 9.95 ? rate.toFixed(1) : Math.round(rate)}</span>${" "}
+                <span class="long">tokens/s</span>
+                <span class="short">tok/s</span>
+            </span>`
+        }
+        ${
+            wait !== undefined &&
+            html`<span class="wait">
+                <span class="word">first token${" "}</span>
+                <span class="num">${seconds(wait)}</span>
+            </span>`
+        }
+    </span>`;
+}
+
+/** Under the message box: how fast the last answer came (when turned on), how full the context is, the
+ *  cache, the spend, and Lancet Guard. On one row: a narrow one takes shorter forms (`SHORTER`). */
+function StatusLine() {
+    const { connection, guard } = store.state;
+    const { view } = useConversation();
+    const stats = view.stats ?? {};
+    const window = view.agent?.contextWindow;
+    const line = useRef(null);
+    const parts = [];
+    // What each item says, for a tap on the line: a touch screen shows no tooltips.
+    const details = [];
+
+    useStatusFit(line);
+
+    if (connection !== "open") {
+        parts.push(
+            html`<span class="warn">
+                ${connection === "connecting" ? "connecting…" : "reconnecting…"}
+            </span>`,
+        );
+    }
+
+    if (prefs().speed === true) {
+        parts.push(html`<${SpeedPart} stats=${stats} />`);
+    }
+
+    if (window) {
+        const used = stats.contextTokens ?? 0;
+        const percent = Math.min(100, Math.round((used / window) * 100));
+        // Compacted since the last answer: what is left, estimated until the next answer measures it.
+        const about = stats.contextEstimated ? "~" : "";
+        const title = `${about}${formatTokens(used)} of ${formatTokens(window)} tokens in context`;
+
+        details.push(title);
+
+        parts.push(
+            html`<span class="context" title=${title}>
+                <span class="word">context</span>
+                <span class=${`meter ${contextLevel(percent)}`} aria-hidden="true">
+                    <span style=${`width:${percent}%`}></span>
+                </span>
+                <span class="num">${about}${percent}%</span>
+            </span>`,
+        );
+    }
+
+    if (stats.cacheRate !== undefined) {
+        details.push(`${Math.round(stats.cacheRate * 100)}% of the input came from the cache`);
+        parts.push(html`<span class="cache">
+                cache <span class="num">${Math.round(stats.cacheRate * 100)}%</span>
+            </span>`);
+    }
+
+    // The session's spend, its subagents' included, and its limit; with a limit on a session that started others, the
+    // team's spend, which is what counts against it.
+    const spend = view.conversation?.spend;
+    const spent = spend?.spent ?? stats.cost ?? 0;
+
+    details.push(
+        `$${spent.toFixed(2)} spent${spend?.budget !== undefined ? ` of $${spend.budget.toFixed(2)}` : ""}`,
+    );
+    parts.push(
+        html`<span class=${spend?.budget !== undefined && spent >= spend.budget ? "warn" : ""}>
+            <span class="num">
+                $${spent.toFixed(2)}
+                ${spend?.budget !== undefined ? `/$${spend.budget.toFixed(2)}` : ""}
+            </span>
+        </span>`,
+    );
+
+    // On but not loaded: the guard blocks bash, write, and edit until it loads or is turned off.
+    const failed = guard?.enabled && guard.available === false;
+
+    if (guard?.enabled || guard?.available) {
+        const state = failed ? "failed" : guard.enabled ? "on" : "off";
+
+        parts.push(
+            html`<button
+                class=${`guard ${guard.enabled && !failed ? "" : "off"}`}
+                aria-label=${`Lancet Guard ${state}`}
+                title=${guard.detail}
+                onClick=${() => openSheet({ type: "extensions" })}
+            >
+                <${Icon} name="shield" size=${11} />
+                <span><span class="word">guard${" "}</span>${state}</span>
+            </button>`,
+        );
+    }
+
+    // A tap on the line says what it shows (the guard's pill has its own); with a mouse, the tooltips do.
+    const explain = (event) => {
+        if (coarse && !event.target.closest("button")) {
+            notify("info", details.join(" · "));
+        }
+    };
+
+    return html`<div class="status-line" data-part="status-line" ref=${line} onClick=${explain}>
+        ${parts}
+    </div>`;
+}
+
+/** Arrow keys cycle through the active picker. An empty search still consumes them. */
+function movePicker(event, count, pick, setPick) {
+    const move = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+
+    if (move === undefined) {
+        return false;
+    }
+
+    event.preventDefault();
+
+    if (count > 0) {
+        setPick((Math.min(pick, count - 1) + move + count) % count);
+    }
+
+    return true;
+}
+
+/** A held Up at the top of a draft does not cross into sent messages. */
+const pressedUpAtStart = (event) => event.currentTarget.selectionStart === 0 && !event.repeat;

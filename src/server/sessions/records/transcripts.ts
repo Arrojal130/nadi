@@ -1,0 +1,268 @@
+/**
+ * A conversation's stored history, as people read it: single entries (its own, or ones a fork inherited), the images
+ * in them, what came before the active context, and the whole session as Markdown.
+ */
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type {
+    ConversationId,
+    ConversationRecord,
+    Cursor,
+    EntryId,
+    EntryRecord,
+} from "@earendil-works/pi-durable";
+import type { NadiApp } from "../../app.ts";
+import type { User } from "../../runtime/config.ts";
+import { AuthorsDoc } from "../../storage/docs.ts";
+import { transcriptMarkdown } from "./export.ts";
+import { homePath } from "../../runtime/paths.ts";
+import { workspaceRaster } from "../../nadi/images/image-files.ts";
+import { withinResourceDeadline } from "../../work/files/env-files.ts";
+import { GENERATED_IMAGE_ENTRY, generatedImageData } from "./entry-format.ts";
+import {
+    type ClientEntry,
+    entryText,
+    projectEntry,
+    projectOwnerEntry,
+    snippet,
+} from "./projection.ts";
+
+const context = BACKGROUND_CONTEXT;
+
+export class Transcripts {
+    readonly #app: NadiApp;
+
+    constructor(app: NadiApp) {
+        this.#app = app;
+    }
+
+    /** An image part of a stored message: a pasted image, or an image a tool returned. */
+    async entryImage(
+        id: ConversationId,
+        entryId: number,
+        index: number,
+    ): Promise<{ mimeType: string; data: Buffer } | undefined> {
+        if (!Number.isInteger(entryId) || !Number.isInteger(index) || index < 0) {
+            return undefined;
+        }
+
+        const entry = await this.visibleEntry(id, entryId);
+
+        if (entry === undefined) {
+            return undefined;
+        }
+
+        if (entry.kind === GENERATED_IMAGE_ENTRY) {
+            const image = index === 0 ? generatedImageData(entry) : undefined;
+
+            if (image === undefined) {
+                return undefined;
+            }
+
+            // Use the entry's own workspace, including when a fork opens an inherited image.
+            const env = this.#app.envFor(entry.conversationId);
+            const raster = await withinResourceDeadline(
+                (ctx) => workspaceRaster(env, image.file, ctx, image.sha256),
+                context,
+            ).catch(() => undefined);
+
+            return raster && { mimeType: raster.mimeType, data: Buffer.from(raster.bytes) };
+        }
+
+        const content = (entry.model?.[0] as { content?: unknown } | undefined)?.content;
+
+        if (!Array.isArray(content)) {
+            return undefined;
+        }
+
+        const part = (content as { type?: string; data?: unknown; mimeType?: unknown }[]).filter(
+            (each) => each?.type === "image",
+        )[index];
+
+        if (typeof part?.data !== "string" || typeof part.mimeType !== "string") {
+            return undefined;
+        }
+
+        return { mimeType: part.mimeType, data: Buffer.from(part.data, "base64") };
+    }
+
+    async fullEntry(
+        id: ConversationId,
+        entryId: number,
+        ownerDiagnostics = false,
+    ): Promise<ClientEntry | undefined> {
+        const entry = await this.visibleEntry(id, entryId);
+
+        if (entry === undefined) {
+            return undefined;
+        }
+
+        return (ownerDiagnostics ? projectOwnerEntry : projectEntry)(entry, true);
+    }
+
+    /**
+     * An entry of a conversation's history: its own, or one it inherited as a fork (the fork's parent's entries up to
+     * the fork point, and so on up the line). Undefined for an entry of any other conversation.
+     */
+    async visibleEntry(id: ConversationId, entryId: number): Promise<EntryRecord | undefined> {
+        if (!Number.isInteger(entryId)) {
+            return undefined;
+        }
+
+        return this.#app.harness.commit(async (tx) => {
+            const entry = await tx.entry(entryId as unknown as EntryId);
+
+            if (entry === undefined) {
+                return undefined;
+            }
+
+            // Walk up the forks: each one inherits its parent's entries through `parent.at`, and no later ones.
+            let conversation = id;
+            let through = Number.POSITIVE_INFINITY;
+
+            for (;;) {
+                if (entry.conversationId === conversation) {
+                    return entryId <= through ? entry : undefined;
+                }
+
+                const parent: ConversationRecord["parent"] = (await tx.conversation(conversation))
+                    ?.parent;
+
+                if (parent === undefined) {
+                    return undefined;
+                }
+
+                through = Math.min(through, parent.at as unknown as number);
+                conversation = parent.conversationId;
+            }
+        }, context);
+    }
+
+    /** Entries before the active context: what compaction or a reset hid from the model. Oldest first. */
+    async history(
+        id: ConversationId,
+        before: number,
+        limit = 400,
+        ownerDiagnostics = false,
+    ): Promise<ClientEntry[]> {
+        const conversation = await this.#app.conversation(id);
+        const project = ownerDiagnostics ? projectOwnerEntry : projectEntry;
+        const out: ClientEntry[] = [];
+        let cursor: Cursor | undefined;
+
+        do {
+            const page = await conversation.entries(
+                { maxEntryId: (before - 1) as unknown as EntryId },
+                256,
+                cursor,
+                context,
+            );
+
+            for (const entry of page.items) {
+                const projected = project(entry);
+
+                if (projected !== undefined) {
+                    out.push(projected);
+                }
+            }
+
+            cursor = page.next;
+        } while (cursor !== undefined && out.length < limit);
+
+        const position = (entry: ClientEntry) =>
+            entry.kind === "coldResume" ? entry.before - 0.5 : entry.id;
+
+        return out.slice(0, limit).sort((a, b) => position(a) - position(b));
+    }
+
+    /** what Pi last said in a conversation, in a line, from its newest entries; undefined when it has said nothing. */
+    async lastSaid(id: ConversationId): Promise<string | undefined> {
+        const conversation = await this.#app.conversation(id);
+        const page = await conversation.entries({}, 64, undefined, context);
+
+        for (const entry of page.items) {
+            const projected = projectEntry(entry);
+            const text = projected?.kind === "assistant" ? entryText(projected).trim() : "";
+
+            if (text !== "") {
+                return snippet(text, 160);
+            }
+        }
+
+        return undefined;
+    }
+
+    /** A conversation's whole history, oldest first, as browsers get it (`full`: nothing clipped). */
+    async allEntries(id: ConversationId, full: boolean): Promise<ClientEntry[]> {
+        return (await this.entriesAfter(id, 0, full)).entries;
+    }
+
+    /**
+     * The entries of a conversation's history newer than `after`, oldest first, as browsers get them, and the newest id
+     * read (`after` when there is none). Entries never change, and a later one has a larger id, inherited ones too.
+     */
+    async entriesAfter(
+        id: ConversationId,
+        after: number,
+        full: boolean,
+    ): Promise<{ entries: ClientEntry[]; last: number }> {
+        const conversation = await this.#app.conversation(id);
+        const query = after > 0 ? { minEntryId: (after + 1) as unknown as EntryId } : {};
+        const entries: ClientEntry[] = [];
+        let last = after;
+        let cursor: Cursor | undefined;
+
+        do {
+            const page = await conversation.entries(query, 256, cursor, context);
+
+            for (const entry of page.items) {
+                last = Math.max(last, entry.id as unknown as number);
+                const projected = projectEntry(entry, full);
+
+                if (projected !== undefined) {
+                    entries.push(projected);
+                }
+            }
+
+            cursor = page.next;
+        } while (cursor !== undefined);
+
+        return { entries: entries.reverse(), last };
+    }
+
+    /** A session as a Markdown file: its whole history, with who wrote what. */
+    async exportMarkdown(
+        id: ConversationId,
+        user: User,
+    ): Promise<{ filename: string; markdown: string }> {
+        this.#app.requireSee(user, id);
+        const entries = await this.allEntries(id, true);
+        const authors: Record<number, string> = {};
+
+        for (const [entryId, userId] of Object.entries(
+            (await this.#app.harness.snapshot(AuthorsDoc, id, context))?.entries ?? {},
+        )) {
+            authors[Number(entryId)] = this.#app.config.userById(userId)?.name ?? "Someone";
+        }
+
+        const agent = await this.#app.agentState(id);
+        const title = await this.#app.conversationTitle(id);
+        const markdown = transcriptMarkdown({
+            title,
+            cwd: homePath(this.#app.cwdOf(id)),
+            ...(agent?.model === undefined
+                ? {}
+                : { model: `${agent.model.provider}/${agent.model.modelId}` }),
+            exportedAt: new Date(),
+            entries,
+            authors,
+        });
+        const slug =
+            title
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "-")
+                .replace(/^-+|-+$/g, "")
+                .slice(0, 60) || "session";
+
+        return { filename: `${slug}.md`, markdown };
+    }
+}

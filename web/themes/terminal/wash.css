@@ -1,0 +1,58 @@
+/*
+ * Terminal wash (subtle): tighter corners, no card shadows, mono metadata, an accent cursor bar on the active
+ * sidebar row, and │ status dividers. Copied into both terminal and terminal-strong (a theme only imports its own
+ * files).
+ */
+
+:root {
+    --r-mark: 2px;
+    --r-tag: 3px;
+    --r-seg: 4px;
+    --r-row: 4px;
+    --r-control: 4px;
+    --r-card: 5px;
+    --r-window: 6px;
+    --r-sheet: 8px;
+    --r-float: 8px;
+    --shadow: none;
+}
+
+/* Active sidebar row (session or bot): a 2px terminal cursor bar at the start. */
+:is([data-part~="session-button"], [data-part~="bot-row"])[aria-current="page"] {
+    box-shadow: inset 2px 0 0 var(--accent);
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+}
+
+/* Mono metadata and cues, keeping reading prose in sans. */
+[data-part~="topbar-sub"],
+[data-part~="thinking"],
+[data-part~="activity-head"],
+[data-part~="model-chip"],
+[data-part~="status-line"],
+[data-part~="bot-list-title"],
+[data-part~="session-list-title"],
+[data-part~="session-group-name"],
+[data-part~="prompt-head"],
+[data-part~="message-box"] textarea::placeholder {
+    font-family: var(--mono);
+}
+
+[data-part~="topbar-sub"],
+[data-part~="thinking"],
+[data-part~="activity-head"],
+[data-part~="model-chip"],
+[data-part~="prompt-head"] {
+    font-size: 12px;
+}
+
+/* Status segments divided by │; hidden on the first item of each visual row (including wraps at 390px). */
+[data-part~="status-line"] > * + :not([data-line-start])::before {
+    content: "│";
+    color: var(--faint);
+    margin-inline-end: 14px;
+}
+
+[data-part~="status-line"][data-short~="words"] > * + :not([data-line-start])::before {
+    margin-inline-end: 8px;
+}

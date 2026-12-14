@@ -1,0 +1,34 @@
+name: CI
+
+on:
+    pull_request:
+        branches: [main]
+    push:
+        branches: [main]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    validate:
+        name: validate
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+            - run: npm ci
+            - run: npm run check
+            - run: npm run format:check
+            # Public types are compile-only, covered by npm run check above.
+            - run: |
+                  set -- test/validation/test-select.test.ts test/server/sessions/records/docs.test.ts \
+                      test/server/extension-runtime/docs-examples.test.ts
+                  for file do test -f "$file"; done
+                  node --test "$@"

@@ -1,0 +1,19 @@
+node_modules/
+docs-site/dist/
+docs-site/.astro/
+package-lock.json
+flake.lock
+
+*.png
+*.woff2
+
+# Coordination files: not product docs
+STATE.md
+tasks/
+.agents/memory/
+
+# Keeps the one-line flow layout the tool templates editor writes
+docs/examples/tool-templates.yaml
+
+# ESLint writes this file in its own layout
+eslint-suppressions.json

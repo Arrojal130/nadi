@@ -1,0 +1,151 @@
+{
+    "browser": {
+        "linux-x64": {
+            "url": "https://github.com/daijro/camoufox/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-lin.x86_64.zip",
+            "bytes": 663467670,
+            "sha256": "5720d45b894ce1770543de024c6f10d514b38be560fa2dc3226b3d8586caf672",
+            "extractedBytes": 1284446144
+        },
+        "linux-arm64": {
+            "url": "https://github.com/daijro/camoufox/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-lin.arm64.zip",
+            "bytes": 653870625,
+            "sha256": "60447260af8bebdb0ec3f2aa72f687b879e5598367303de2e3fdbc7a5be8c124",
+            "extractedBytes": 1252250982
+        },
+        "win32-x64": {
+            "url": "https://github.com/daijro/camoufox/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-win.x86_64.zip",
+            "bytes": 493141328,
+            "sha256": "ea52a02fb1cfb1813ef6a326bea03fb2b650c9774143d953a94a27bfc8f10072",
+            "extractedBytes": 981226456
+        },
+        "darwin-x64": {
+            "url": "https://github.com/daijro/camoufox/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-mac.x86_64.zip",
+            "bytes": 319886717,
+            "sha256": "f12f90a3650478e670064a2f071c13b998fdd1125f79dc9f6cad5a9b9395b4bc",
+            "extractedBytes": 688290788
+        },
+        "darwin-arm64": {
+            "url": "https://github.com/daijro/camoufox/releases/download/v152.0.4-beta.30/camoufox-152.0.4-beta.30-mac.arm64.zip",
+            "bytes": 312665777,
+            "sha256": "3b43e766574f286a6a63296cf58b660b7a3120952086c869b4df4c9a71604bc3",
+            "extractedBytes": 670169406
+        }
+    },
+    "ublock": {
+        "url": "https://github.com/gorhill/uBlock/releases/download/1.77.4/uBlock0_1.77.4.firefox.signed.xpi",
+        "bytes": 6414243,
+        "sha256": "5ffd52b863d5a02a639423e90252f7a7f8866c5599e360970f4d1f69dfc4b74a"
+    },
+    "sqlite": {
+        "linux-x64": {
+            "127": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v127-linux-x64.tar.gz",
+                "bytes": 1089479,
+                "sha256": "94ce113ea2d9347fcd1cf8e46445cc271d1dbd02d05a64aa460442222f023b11"
+            },
+            "137": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v137-linux-x64.tar.gz",
+                "bytes": 1089588,
+                "sha256": "99c43785639d5d3690c396ba245ee680ac8b469a46b19233a3546f0eb7f8e312"
+            },
+            "141": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v141-linux-x64.tar.gz",
+                "bytes": 1114357,
+                "sha256": "6c9e172375f9fb73b6adcc59057e257a36cbea77a8ea337f41561f73949339a1"
+            },
+            "147": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v147-linux-x64.tar.gz",
+                "bytes": 1114012,
+                "sha256": "a90711eae785b646d6799b31cf8dd79a5d750b1af72d310472c3b996c5cee92d"
+            }
+        },
+        "linux-arm64": {
+            "127": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v127-linux-arm64.tar.gz",
+                "bytes": 1065499,
+                "sha256": "00f8035f4322c14ab4dbb3ee6f4b6c9ca25209fe2a77ac2759cd09dd42587d48"
+            },
+            "137": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v137-linux-arm64.tar.gz",
+                "bytes": 1065466,
+                "sha256": "60da4cbe1b1714c8db62f2ee71a9928cde5303dab57bde14c02debd12a784439"
+            },
+            "141": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v141-linux-arm64.tar.gz",
+                "bytes": 1075142,
+                "sha256": "a5c37512a904e88bda3ffa1d28c8fbbfa79eb786e95c2e0a6309d55377fa0135"
+            },
+            "147": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v147-linux-arm64.tar.gz",
+                "bytes": 1074678,
+                "sha256": "e277fc5bae5847d54351b12f907e9b6929c8f2c5c0660520ae4632b4806ee6f8"
+            }
+        },
+        "win32-x64": {
+            "127": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v127-win32-x64.tar.gz",
+                "bytes": 1039346,
+                "sha256": "927b34496e946dc7c9a45636a03a039df72f10191ccc4960b8616d1a9319e45b"
+            },
+            "137": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v137-win32-x64.tar.gz",
+                "bytes": 1039428,
+                "sha256": "4ee5e653174d6ddd301605d351798cdae2613da06c4f37ecdce263021fcf1255"
+            },
+            "141": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v141-win32-x64.tar.gz",
+                "bytes": 1039925,
+                "sha256": "c3a1e9556bca6a517cc0b524a51585e648f2982fdff78c6bcb0b267f778238aa"
+            },
+            "147": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v147-win32-x64.tar.gz",
+                "bytes": 1040232,
+                "sha256": "ff6d04d52e1625d4fbf4b7a62e4f282366953be40016ded4815a651b2160bff8"
+            }
+        },
+        "darwin-x64": {
+            "127": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v127-darwin-x64.tar.gz",
+                "bytes": 1021921,
+                "sha256": "9c76d0dd927ad83941d29ba9cd3a4f507a88c14057afa0a3e0dbe93b5e251f4d"
+            },
+            "137": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v137-darwin-x64.tar.gz",
+                "bytes": 1022094,
+                "sha256": "f9fe570a2ef7d6069196dd595f49bc8592574963dd1f249dcaa8878626773fc9"
+            },
+            "141": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v141-darwin-x64.tar.gz",
+                "bytes": 1023345,
+                "sha256": "27e8e4f4ccbd476271f607866cdbf1555fb75d7b35bc997520eb93da7c40ce50"
+            },
+            "147": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v147-darwin-x64.tar.gz",
+                "bytes": 1023273,
+                "sha256": "a2ecaf018ac3648dc752efa4a97de098d4d24b2425731c897de94ca1e8ae0b0e"
+            }
+        },
+        "darwin-arm64": {
+            "127": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v127-darwin-arm64.tar.gz",
+                "bytes": 977065,
+                "sha256": "8855551fa9a93d7141c5ff2156dd418bde42f63c23255b309a5b29c7c77925e2"
+            },
+            "137": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v137-darwin-arm64.tar.gz",
+                "bytes": 977042,
+                "sha256": "6eaefc8a9c088fea873365f7db2c0f89be6ea021ede62f6a71832f5130826a93"
+            },
+            "141": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v141-darwin-arm64.tar.gz",
+                "bytes": 978563,
+                "sha256": "e5a528210e820667d0c00d72db88c54f49b651e0b2861c349efba1d7d35b5cd5"
+            },
+            "147": {
+                "url": "https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v147-darwin-arm64.tar.gz",
+                "bytes": 978442,
+                "sha256": "449dc1a8d6faf652fd449a19af125746f45c0f0abb1a5d17ec9fd44e8f5e7e69"
+            }
+        }
+    }
+}

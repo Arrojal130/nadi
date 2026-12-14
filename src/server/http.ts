@@ -1,0 +1,116 @@
+/**
+ * The HTTP server's one request handler: the API (`http/api.ts`), artifacts, the sign-in pages, extensions' browser
+ * modules, and the web app's own files. Each part lives in `http/`; this file routes a request to it and turns what it
+ * throws into an answer.
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { Auth } from "./access/auth.ts";
+import { describe, HttpError } from "./runtime/errors.ts";
+import { createApi } from "./http/api.ts";
+import type { UpdateHost } from "./nadi/updates.ts";
+import { artifact } from "./http/artifacts.ts";
+import { extensionFile } from "./http/extension-routes.ts";
+import { hookRoute } from "./http/hook-routes.ts";
+import { serveStatic } from "./http/assets.ts";
+import { type HttpOptions, json } from "./http/io.ts";
+import { join as joinPage, login, sharePage } from "./http/sign-in.ts";
+import { themeFile } from "./http/theme-routes.ts";
+
+export function createHandler(options: HttpOptions & UpdateHost) {
+    const { app } = options;
+    const auth = new Auth(app.config, { localOwner: options.localOwner });
+    const api = createApi(options, auth);
+
+    return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+        const url = new URL(request.url ?? "/", "http://nadi.local");
+
+        try {
+            let path: string;
+
+            try {
+                path = decodeURIComponent(url.pathname);
+            } catch {
+                throw new HttpError(400, "Bad path");
+            }
+
+            const parts = path.split("/").filter((part) => part !== "");
+
+            response.setHeader("x-content-type-options", "nosniff");
+
+            if (parts[0] === "api") {
+                return await api(request, response, url, parts.slice(1));
+            }
+
+            // Webhooks: posts from other services, let in by the hook's secret, not by a sign-in.
+            if (parts[0] === "hook" && parts[1] !== undefined) {
+                return await hookRoute(app, request, response, parts[1], parts[2]);
+            }
+
+            if (parts[0] === "a") {
+                return await artifact(
+                    app,
+                    response,
+                    parts.slice(1),
+                    auth.user(request),
+                    url.searchParams,
+                );
+            }
+
+            // An extension module's browser module, for the people it is for (`extension-web.ts`).
+            if (parts[0] === "x" && parts[1] !== undefined) {
+                return await extensionFile(app, request, response, parts.slice(1), () =>
+                    auth.user(request),
+                );
+            }
+
+            // A theme's files, for everyone signed in (`themes.ts`): not the folders under web/themes/ as they are.
+            if (parts[0] === "themes") {
+                return themeFile(app, request, response, parts.slice(1), auth.user(request));
+            }
+
+            if (parts[0] === "login" && (request.method === "GET" || request.method === "POST")) {
+                return await login(auth, request, response, url);
+            }
+
+            if (parts[0] === "join" && parts[1] !== undefined) {
+                return await joinPage(app, auth, request, response, parts[1]);
+            }
+
+            // Shares from other apps go to the service worker (web/sw.js). One that reaches the server came before the
+            // worker was installed on this device; nothing here knows where it should go.
+            if (parts[0] === "share" && request.method === "POST") {
+                return sharePage(response);
+            }
+
+            // The web app: index.html for app routes, its modules, and files from web/ otherwise.
+            if (serveStatic(request, response, parts)) {
+                return;
+            }
+
+            throw new HttpError(404, "Not found");
+        } catch (error) {
+            const status = error instanceof HttpError ? error.status : 500;
+
+            if (status === 500) {
+                console.error(error);
+            }
+
+            if (response.headersSent) {
+                response.end();
+
+                return;
+            }
+
+            json(response, status, errorReply(error));
+        }
+    };
+}
+
+/** What a client reads of an error: its words, and the request field at fault when the error names one. */
+function errorReply(error: unknown): { error: string; field?: string } {
+    if (error instanceof HttpError && error.field !== undefined) {
+        return { error: describe(error), field: error.field };
+    }
+
+    return { error: describe(error) };
+}

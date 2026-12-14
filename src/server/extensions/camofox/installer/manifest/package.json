@@ -1,0 +1,12 @@
+{
+    "name": "nadi-camofox-runtime",
+    "version": "1.0.0",
+    "private": true,
+    "dependencies": {
+        "@askjo/camofox-browser": "1.19.0"
+    },
+    "overrides": {
+        "better-sqlite3": "12.11.1",
+        "playwright-core": "1.62.1"
+    }
+}

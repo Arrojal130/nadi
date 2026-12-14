@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+        />
+        <meta name="color-scheme" content="dark" />
+        <meta name="theme-color" content="#141414" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <title>Nadi</title>
+        <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <link rel="preload" href="/style.css" as="style" />
+        <!--
+            The cascade layers, in the order they win: the app and extensions (nadi, then the deprecated pocket
+            layer), Appearance colors (palette), then the theme (theme). Inline size choices still win unless a
+            theme marks a size !important, which themes must not do.
+        -->
+        <style>
+            @layer nadi, pocket, palette, theme;
+            @import url("/style.css") layer(nadi);
+            @import url("/sessions/settings/artifact-panel.css") layer(nadi);
+        </style>
+        <!--
+            The last look this browser used (theme.js keeps it), before the first paint: no flash of another theme. The
+            theme's stylesheets are written into the page, so it waits for them as for a <link>; not in safe mode
+            (safe-mode.js), and only addresses of theme files. A theme's own fonts are preloaded; the app's are
+            not: its stylesheet asks for them at once, and without the preload the first paint comes sooner (about 32 ms
+            against 44, measured).
+        -->
+        <script>
+            (function () {
+                var fonts = [];
+                var sheets = [];
+                try {
+                    var raw =
+                        localStorage.getItem("nadi.themeCache") ??
+                        localStorage.getItem("pocket.themeCache");
+                    var look = JSON.parse(raw ?? "null");
+                    if (look) {
+                        var root = document.documentElement;
+                        var light =
+                            look.pair && matchMedia("(prefers-color-scheme: light)").matches;
+                        var chosen = look.pair ? look.pair[light ? "light" : "dark"] : look;
+                        var colors = "";
+                        for (var name in chosen.palette)
+                            colors += name + ":" + chosen.palette[name] + ";";
+                        var palette = document.createElement("style");
+                        palette.id = "nadi-palette";
+                        palette.textContent = "@layer palette{:root{" + colors + "}}";
+                        document.head.appendChild(palette);
+                        var query = new URLSearchParams(location.search);
+                        var safe = query.has("noext")
+                            ? !/^(0|false|off|no)$/i.test(query.get("noext").trim())
+                            : sessionStorage.getItem("pocket.noext") === "1";
+                        if (!safe) {
+                            sheets = (look.css || []).filter(function (url) {
+                                return /^\/themes\/[a-z0-9][a-z0-9-]{1,47}\/[A-Za-z0-9_-]{12}\/theme\.css$/.test(
+                                    url,
+                                );
+                            });
+                            var own = (look.fonts || []).filter(function (url) {
+                                return /^\/themes\/[a-z0-9][a-z0-9-]{1,47}\/[A-Za-z0-9_-]{12}\/([A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.woff2$/.test(
+                                    url,
+                                );
+                            });
+                            if (sheets.length > 0 && own.length > 0) fonts = own;
+                        }
+                        for (var each in look.vars) root.style.setProperty(each, look.vars[each]);
+                        for (var key in look.attrs) root.dataset[key] = look.attrs[key];
+                        if (look.pair) root.dataset.mode = light ? "light" : "dark";
+                        document
+                            .querySelector('meta[name="theme-color"]')
+                            .setAttribute("content", chosen.color || look.vars["--o-bg"]);
+                    }
+                } catch (error) {}
+                document.write(
+                    fonts
+                        .map(function (url) {
+                            return (
+                                '<link rel="preload" href="' +
+                                url +
+                                '" as="font" type="font/woff2" crossorigin>'
+                            );
+                        })
+                        .join("") +
+                        (sheets.length > 0
+                            ? "<style id='nadi-theme' data-urls='" +
+                              JSON.stringify(sheets) +
+                              "'>" +
+                              sheets
+                                  .map(function (url) {
+                                      return '@import url("' + url + '") layer(theme);';
+                                  })
+                                  .join("") +
+                              "</style>"
+                            : ""),
+                );
+            })();
+        </script>
+        <script type="importmap">
+            {
+                "imports": {
+                    "preact": "/vendor/preact.mjs",
+                    "preact/hooks": "/vendor/preact-hooks.mjs",
+                    "htm": "/vendor/htm.mjs",
+                    "marked": "/vendor/marked.mjs",
+                    "dompurify": "/vendor/purify.mjs"
+                }
+            }
+        </script>
+    </head>
+    <body>
+        <!-- For iOS 26 and later: keeps the top of the installed app sharp under the status bar (.top-edge in style.css). -->
+        <div class="top-edge" aria-hidden="true"></div>
+        <!-- The same boot screen the app shows while it starts (Boot in ui.js), so nothing jumps when the script takes over. -->
+        <div id="app">
+            <div class="boot" data-part="boot" role="status">
+                <span
+                    class="nadi-mark boot-mark"
+                    data-part="brand-mark"
+                    style="--mark-h: 72px"
+                    aria-hidden="true"
+                ></span>
+                <div class="boot-bar" aria-hidden="true"><span></span></div>
+                <div class="boot-caption">starting</div>
+            </div>
+        </div>
+        <!--
+            A file of the app that does not load (a content blocker, the network) or that fails as it runs (a web file
+            saved mid-edit with a syntax error) stops the app before it can say so, and the boot screen stays on
+            "starting": say it here, until the app's script has run (pi-pocket 35c340c5, ad35b595).
+        -->
+        <script>
+            (function () {
+                var fail = function (detail) {
+                    var boot = document.querySelector("#app > .boot");
+                    if (!boot) return;
+                    boot.classList.add("failed");
+                    boot.querySelector(".boot-caption").textContent = "could not start";
+                    var line = boot.querySelector(".boot-detail") || document.createElement("div");
+                    line.className = "boot-detail";
+                    line.textContent = detail;
+                    boot.appendChild(line);
+                };
+                var watch = function (event) {
+                    var app = event.target === document.getElementById("app-entry");
+                    if (event.type === "load") {
+                        if (app) {
+                            removeEventListener("error", watch, true);
+                            document.removeEventListener("load", watch, true);
+                        }
+                    } else if (app) {
+                        fail(
+                            "A file of the app did not load. A content blocker can stop one: " +
+                                "let this address through it, then reload.",
+                        );
+                    } else if (event instanceof ErrorEvent) {
+                        fail(
+                            "A file of the app failed: " + event.message + " Reload to try again.",
+                        );
+                    }
+                };
+                addEventListener("error", watch, true);
+                // An element's load event stops at the document: it never reaches the window.
+                document.addEventListener("load", watch, true);
+            })();
+        </script>
+        <script id="app-entry" type="module" src="/app.js"></script>
+    </body>
+</html>
